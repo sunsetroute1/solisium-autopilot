@@ -1,8 +1,8 @@
 package com.solisium.core.statcalc
 
 object StatCalcFormulaConfig {
-    const val FORMULA_CONFIG_VERSION = "2026.12.23-t4-4.25"
-    const val DATE_VERIFIED = "2026-12-23"
+    const val FORMULA_CONFIG_VERSION = "2026.12.24-calculator-refactor"
+    const val DATE_VERIFIED = "2026-12-24"
 
     data class PvpCaps(val hit: GapCap, val crit: GapCap, val heavy: GapCap, val cc: GapCap)
 
@@ -75,8 +75,8 @@ object StatCalcFormulaConfig {
             name = "PvP stat gap caps",
             equation = "Clamp (Offense − Defense) to [min, max] for the selected PvP content, then apply the pair formula.",
             appliesTo = "PvP only. Caps differ for Open World / Battlegrounds / Arena. PvE has no official gap cap in the notes reviewed.",
-            source = "Official Update 3.28.0 (2026-04-08) introduced caps. Official Update 4.12.0 (2026-09-16) tightened Battlegrounds and Arena Hit/Evasion to 1500 / −1000. Update 4.25.0 notes do not change these caps.",
-            dateVerified = "",
+            source = "Official Update 3.28.0 (2026-04-08) introduced caps. Official Update 4.12.0 (2026-09-16) tightened Battlegrounds and Arena Hit/Evasion to 1500 / −1000. Update 4.25.0 notes do not change these caps. Re-verified against playthroneandliberty.com patch articles 2026-12-24.",
+            dateVerified = "2026-12-24",
             status = FormulaStatus.Confirmed,
             limitations = "Cap numbers are official. Applying them as a clamp on the offense-minus-defense gap is the community interpretation used by later calculators. 4.12.0 only restated Hit/Evasion; Crit, Heavy, and CC caps are assumed unchanged from 3.28.0 because later notes did not revise them.",
         ),

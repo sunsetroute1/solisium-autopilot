@@ -71,6 +71,73 @@ class StatCalcFormulasTest {
     }
 
     @Test
+    fun pvpHitCapArena1500() {
+        val cap = StatCalcFormulaConfig.pvpGapCaps(CombatMode.Arena).hit
+        assertEquals(1500.0, cap.max)
+        assertEquals(-1000.0, cap.min)
+        val chance = CombatFormulas.hitChance(5000.0, 0.0, cap)
+        val capped = CombatFormulas.hitChance(1500.0, 0.0, cap)
+        assertEquals(chance, capped, 1e-9)
+    }
+
+    @Test
+    fun pvpOpenWorldCap4500() {
+        val cap = StatCalcFormulaConfig.pvpGapCaps(CombatMode.OpenWorld).hit
+        assertEquals(4500.0, cap.max)
+        assertEquals(-3000.0, cap.min)
+    }
+
+    @Test
+    fun unknownOpponentShowsNoProbabilities() {
+        val build = StatCalcPresets.createPredatorBuild()
+        val breakdown = BuildAggregator.aggregateBuild(
+            build,
+            StatCalcFormulaConfig.defaultThresholds,
+            StatCalcFormulaConfig.defaultPerPoint,
+        )
+        val opponent = StatCalcPresets.defaultOpponents().first()
+        val inputs = StatCalcPresets.defaultCombatInputs().copy(opponentContext = PvpOpponentContext.Unknown)
+        val results = CombatEvaluator.evaluateCombat(breakdown, opponent, inputs)
+        assertTrue(results.all { it.chance == null })
+        assertTrue(results.any { it.offense != null })
+    }
+
+    @Test
+    fun scenarioSimulationIsHypothetical() {
+        val build = StatCalcPresets.createPredatorBuild()
+        val breakdown = BuildAggregator.aggregateBuild(
+            build,
+            StatCalcFormulaConfig.defaultThresholds,
+            StatCalcFormulaConfig.defaultPerPoint,
+        )
+        val opponent = StatCalcPresets.defaultOpponents().first { it.id == "balanced-pvp" }
+        val inputs = StatCalcPresets.defaultCombatInputs().copy(opponentContext = PvpOpponentContext.ScenarioSimulation)
+        val results = CombatEvaluator.evaluateCombat(breakdown, opponent, inputs)
+        assertTrue(results.any { it.chance != null })
+        assertTrue(results.all { it.hypothetical })
+    }
+
+    @Test
+    fun dummySessionMetrics() {
+        val session = DummyTestSession(
+            id = "t",
+            buildId = "b",
+            dummyType = DummyType.StandardPractice,
+            weaponNotes = "",
+            durationSec = 60.0,
+            totalDamage = 120_000.0,
+            attackCount = 40,
+            criticalHits = 10,
+            heavyAttacks = 5,
+            glancingHits = 1,
+            notes = "",
+        )
+        val m = DummyTesting.analyze(session)
+        assertEquals(2000.0, m.dps!!, 1e-6)
+        assertEquals(0.25, m.critFrequency!!, 1e-6)
+    }
+
+    @Test
     fun equipmentAttributeBonusesRaiseEffectiveAttributes() {
         val build = StatCalcPresets.createPredatorBuild().copy(
             aggregationMode = AggregationMode.Equipment,

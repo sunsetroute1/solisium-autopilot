@@ -29,7 +29,7 @@ if [[ -z "${WID:-}" ]]; then
   echo "FAIL: no Solisium window"
   exit 1
 fi
-xdotool windowactivate --sync "$WID"
+xdotool windowfocus "$WID" 2>/dev/null || true
 sleep 2
 
 click_win() {
@@ -43,42 +43,25 @@ click_win() {
 click_win 55 488
 sleep 2
 
-# Tab strip (client coords): row ~y=278; scroll right for last tabs
-scroll_tabs_right() {
-  xdotool mousemove --window "$WID" 900 278
-  for _ in $(seq 1 6); do
-    xdotool click --repeat 2 5
-    sleep 0.1
-  done
-}
-
+# Tab strip client coords on 1280x900 (calibrated on Xvfb)
+TAB_Y=278
 declare -a CAPTURES=(
-  "tab-equipment.png:405:278"
-  "tab-attributes.png:505:278"
-  "tab-combat-probability.png:620:278"
-  "tab-diminishing-returns.png:770:278"
-  "tab-opponent-profile.png:920:278"
+  "tab-equipment.png:405"
+  "tab-attributes.png:498"
+  "tab-combat-probability.png:608"
+  "tab-diminishing-returns.png:748"
+  "tab-opponent-profile.png:888"
+  "tab-build-comparison.png:1040"
+  "tab-formula-reference.png:1160"
 )
 
 for entry in "${CAPTURES[@]}"; do
-  IFS=: read -r file x y <<<"$entry"
-  click_win "$x" "$y"
-  sleep 1.8
+  IFS=: read -r file x <<<"$entry"
+  click_win "$x" "$TAB_Y"
+  sleep 2
   scrot -o "$OUT_DIR/statcalc-$file"
   echo "Wrote $OUT_DIR/statcalc-$file"
 done
-
-scroll_tabs_right
-click_win 1080 278
-sleep 1.8
-scrot -o "$OUT_DIR/statcalc-tab-build-comparison.png"
-echo "Wrote $OUT_DIR/statcalc-tab-build-comparison.png"
-
-scroll_tabs_right
-click_win 1180 278
-sleep 1.8
-scrot -o "$OUT_DIR/statcalc-tab-formula-reference.png"
-echo "Wrote $OUT_DIR/statcalc-tab-formula-reference.png"
 
 kill "$APP_PID" 2>/dev/null || true
 wait "$APP_PID" 2>/dev/null || true

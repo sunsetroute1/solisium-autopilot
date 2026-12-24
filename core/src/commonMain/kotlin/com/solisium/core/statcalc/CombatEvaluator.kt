@@ -119,11 +119,46 @@ object CombatEvaluator {
         return EffectiveStat(value, estimated, notes)
     }
 
+    fun rawAttackerRatings(
+        breakdown: Map<String, StatBreakdown>,
+        inputs: CombatInputs,
+    ): List<ProbabilityResult> {
+        val type = inputs.damageType
+        val notes = listOf(
+            "Character-sheet offensive ratings only. Effective PvP probabilities need opposing defensive ratings.",
+        )
+        fun stat(id: String, label: String, formulaId: String): ProbabilityResult {
+            val value = BuildAggregator.statValue(breakdown, id)
+            return ProbabilityResult(
+                id = id,
+                label = label,
+                offense = value,
+                defense = null,
+                chance = null,
+                unknown = value == null,
+                estimated = inputs.includePvpStats || inputs.includeDirectional || inputs.includeBossStats,
+                hypothetical = false,
+                formulaId = formulaId,
+                notes = notes,
+            )
+        }
+        return listOf(
+            stat(typed(type, "HitChance"), "${capitalize(type)} Hit (sheet)", "hit-vs-evasion"),
+            stat(typed(type, "CriticalHitChance"), "${capitalize(type)} Critical Hit (sheet)", "crit-vs-endurance"),
+            stat(typed(type, "HeavyAttackChance"), "${capitalize(type)} Heavy Attack (sheet)", "heavy-vs-hae"),
+        )
+    }
+
     fun evaluateCombat(
         breakdown: Map<String, StatBreakdown>,
         opponent: OpponentProfile,
         inputs: CombatInputs,
     ): List<ProbabilityResult> {
+        if (inputs.opponentContext == PvpOpponentContext.Unknown) {
+            return rawAttackerRatings(breakdown, inputs)
+        }
+        val hypothetical = inputs.opponentContext == PvpOpponentContext.ScenarioSimulation ||
+            opponent.profileKind == OpponentProfileKind.IllustrativeScenario
         val results = mutableListOf<ProbabilityResult>()
         val hitOff = effectiveOffense(breakdown, inputs, "hit")
         val evaDef = effectiveDefense(opponent, inputs, "evasion")
@@ -188,7 +223,7 @@ object CombatEvaluator {
             "cc-chance-vs-resist",
         )
 
-        return results
+        return results.map { it.copy(hypothetical = hypothetical || it.hypothetical) }
     }
 
     fun allTypeCombat(
@@ -219,6 +254,7 @@ object CombatEvaluator {
             chance = chance,
             unknown = unknown,
             estimated = forceEstimated || offense.estimated || defense.estimated,
+            hypothetical = false,
             formulaId = formulaId,
             notes = offense.notes + defense.notes,
         )

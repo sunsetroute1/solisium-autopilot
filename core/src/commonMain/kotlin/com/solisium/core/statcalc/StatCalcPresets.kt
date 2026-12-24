@@ -46,7 +46,7 @@ object StatCalcPresets {
         val builds = defaultBuilds()
         val opponents = defaultOpponents()
         return StatCalcSavedState(
-            version = 2,
+            version = 3,
             builds = builds,
             opponents = opponents,
             activeBuildId = builds.first().id,
@@ -55,6 +55,8 @@ object StatCalcPresets {
             combat = defaultCombatInputs(),
             thresholds = StatCalcFormulaConfig.defaultThresholds,
             perPoint = StatCalcFormulaConfig.defaultPerPoint,
+            dummySessions = emptyList(),
+            pvpObservations = emptyList(),
         )
     }
 
@@ -234,8 +236,9 @@ object StatCalcPresets {
             id = id,
             name = name,
             isExample = true,
-            exampleNote = "Illustrative profile, not a game archetype.",
+            exampleNote = "Illustrative scenario profile — not a population average or official archetype.",
             stats = defaults + overrides,
+            profileKind = OpponentProfileKind.IllustrativeScenario,
         )
     }
 }

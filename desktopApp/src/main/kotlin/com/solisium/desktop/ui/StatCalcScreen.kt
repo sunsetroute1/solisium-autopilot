@@ -31,6 +31,9 @@ import com.solisium.core.statcalc.BuildAggregator
 import com.solisium.core.statcalc.BuildComparer
 import com.solisium.core.statcalc.CharacterBuild
 import com.solisium.core.statcalc.CombatEvaluator
+import com.solisium.core.statcalc.CombatProbabilityEngine
+import com.solisium.core.statcalc.PvpEmpiricalValidation
+import com.solisium.core.statcalc.PvpOpponentContext
 import com.solisium.core.statcalc.CombatFormulas
 import com.solisium.core.statcalc.CombatInputs
 import com.solisium.core.statcalc.CombatMode
@@ -39,6 +42,7 @@ import com.solisium.core.statcalc.Facing
 import com.solisium.core.statcalc.FormulaStatus
 import com.solisium.core.statcalc.FormulaStatusLabels
 import com.solisium.core.statcalc.OpponentProfile
+import com.solisium.core.statcalc.OpponentProfileKind
 import com.solisium.core.statcalc.ProbabilityResult
 import com.solisium.core.statcalc.SheetStatCatalog
 import com.solisium.core.statcalc.StatCalcFormulaConfig
@@ -75,7 +79,7 @@ fun StatCalcScreen(model: AppModel) {
             },
         )
         Column(Modifier.padding(horizontal = Spacing.xxl)) {
-            StatCalcSelectors(model, state)
+            StatCalcBuildSelector(model, state)
             Spacer(Modifier.height(Spacing.md))
             if (build.isExample) {
                 Banner(build.exampleNote)
@@ -97,40 +101,46 @@ fun StatCalcScreen(model: AppModel) {
             verticalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
             when (model.statCalcTab) {
-                StatCalcTab.Overview -> {
+                StatCalcTab.CharacterStats -> {
                     item { StatCalcBuildIdentityCard(model, build) }
                     item { StatCalcAttributeRow(model, build) }
-                    item { StatCalcQuickAnswers(build, breakdown, opponent, state.combat) }
+                    item { StatCalcCharacterRawSummary(breakdown) }
                     item { StatCalcSheetStatsEditor(model, build) }
+                    item { StatCalcAttributesPanel(model, build, thresholds) }
                     item { StatBreakdownList("rangedHeavyAttackChance", breakdown) }
                     item { StatBreakdownList("rangedHeavyAttackEvasion", breakdown) }
-                    item { StatBreakdownList("meleeCriticalHitChance", breakdown) }
                 }
                 StatCalcTab.Equipment -> {
                     item { StatCalcEquipmentPanel(model, build, breakdown) }
                 }
-                StatCalcTab.Attributes -> {
-                    item { StatCalcAttributesPanel(model, build, thresholds) }
+                StatCalcTab.DummyTesting -> {
+                    item { StatCalcDummyTestingPanel(model, state, build) }
                 }
-                StatCalcTab.Combat -> {
+                StatCalcTab.PvpProbability -> {
+                    item { PvpContextBanner(state.combat) }
+                    item { PvpContextControls(model, state, opponent) }
                     item { CombatControls(model, state.combat) }
                     item { CombatResults(breakdown, opponent, state.combat) }
                     item { AllTypeCombatSummary(breakdown, opponent, state.combat) }
-                }
-                StatCalcTab.Diminishing -> {
                     item {
                         StatCalcDiminishingPanel(
                             breakdown = breakdown,
                             offenseStart = BuildAggregator.statValue(breakdown, "meleeHitChance"),
-                            defenseStart = opponent.stats["meleeEvasion"],
+                            defenseStart = if (state.combat.opponentContext == PvpOpponentContext.Unknown) {
+                                null
+                            } else {
+                                opponent.stats["meleeEvasion"]
+                            },
                         )
                     }
+                    item { StatCalcPvpObservationPanel(model, state, breakdown, opponent, state.combat) }
                 }
-                StatCalcTab.Opponent -> {
+                StatCalcTab.OpponentProfiles -> {
                     item { OpponentEditor(model, state, opponent) }
                 }
-                StatCalcTab.Compare -> {
+                StatCalcTab.BuildComparison -> {
                     item { CompareSelectors(model, state) }
+                    item { PvpContextBanner(state.combat) }
                     item {
                         ComparePanel(
                             left = build,
@@ -161,22 +171,71 @@ private fun Banner(text: String) {
 }
 
 @Composable
-private fun StatCalcSelectors(model: AppModel, state: StatCalcSavedState) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
-        Selector(
-            label = "Build",
-            options = state.builds.map { it.id to it.name },
-            selected = state.activeBuildId,
-            onSelect = { id -> model.updateStatCalc { it.copy(activeBuildId = id) } },
-            modifier = Modifier.weight(1f),
+private fun StatCalcBuildSelector(model: AppModel, state: StatCalcSavedState) {
+    Selector(
+        label = "Build",
+        options = state.builds.map { it.id to it.name },
+        selected = state.activeBuildId,
+        onSelect = { id -> model.updateStatCalc { it.copy(activeBuildId = id) } },
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+private fun PvpContextBanner(combat: CombatInputs) {
+    when (combat.opponentContext) {
+        PvpOpponentContext.Unknown -> Banner(
+            "Unknown defender — showing your character-sheet offensive ratings only. " +
+                "Effective PvP probabilities cannot be calculated without opposing defensive stats.",
         )
-        Selector(
-            label = "Opponent",
-            options = state.opponents.map { it.id to it.name },
-            selected = state.activeOpponentId,
-            onSelect = { id -> model.updateStatCalc { it.copy(activeOpponentId = id) } },
-            modifier = Modifier.weight(1f),
+        PvpOpponentContext.KnownDefender -> Banner(
+            "Known defender — probabilities use defender stats you entered. They are calculated, not measured in live PvP.",
         )
+        PvpOpponentContext.ScenarioSimulation -> Banner(
+            "Scenario simulation — opponent stats come from an illustrative profile. Probabilities are hypothetical, not actual performance.",
+        )
+    }
+}
+
+@Composable
+private fun PvpContextControls(model: AppModel, state: StatCalcSavedState, opponent: OpponentProfile) {
+    Card(Modifier.fillMaxWidth()) {
+        SectionLabel("PvP defender context")
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+            listOf(
+                PvpOpponentContext.Unknown to "Unknown defender",
+                PvpOpponentContext.KnownDefender to "Known defender",
+                PvpOpponentContext.ScenarioSimulation to "Scenario simulation",
+            ).forEach { (ctx, label) ->
+                ActionButton(label, {
+                    model.updateStatCalc { it.copy(combat = state.combat.copy(opponentContext = ctx)) }
+                }, primary = state.combat.opponentContext == ctx)
+            }
+        }
+        if (state.combat.opponentContext != PvpOpponentContext.Unknown) {
+            Spacer(Modifier.height(Spacing.sm))
+            Text(
+                if (state.combat.opponentContext == PvpOpponentContext.ScenarioSimulation) {
+                    "Illustrative opponent profile"
+                } else {
+                    "Defender profile (enter stats on Opponent profiles tab)"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = Palette.TextFaint,
+            )
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                state.opponents.forEach { profile ->
+                    val selectable = state.combat.opponentContext == PvpOpponentContext.ScenarioSimulation ||
+                        profile.profileKind == OpponentProfileKind.UserObserved
+                    ActionButton(
+                        profile.name,
+                        { model.updateStatCalc { it.copy(activeOpponentId = profile.id) } },
+                        primary = profile.id == opponent.id,
+                        enabled = selectable || profile.id == opponent.id,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -199,35 +258,6 @@ private fun Selector(
     }
 }
 
-@Composable
-private fun StatCalcQuickAnswers(
-    build: CharacterBuild,
-    breakdown: Map<String, com.solisium.core.statcalc.StatBreakdown>,
-    opponent: OpponentProfile,
-    combat: CombatInputs,
-) {
-    val meleeCrit = BuildAggregator.statValue(breakdown, "meleeCriticalHitChance") ?: 0.0
-    val critVs2500 = CombatFormulas.critChance(meleeCrit, 2500.0)
-    val hit = BuildAggregator.statValue(breakdown, "meleeHitChance") ?: 0.0
-    val eva = opponent.stats["meleeEvasion"] ?: 0.0
-    val hitNow = CombatFormulas.hitChance(hit, eva)
-    val hitPlus = CombatFormulas.hitChance(hit + 200, eva)
-    val preview = CombatEvaluator.evaluateCombat(breakdown, opponent, combat.copy(damageType = DamageType.Melee))
-    val heavy = preview.find { it.id == "heavy" }
-    Card(Modifier.fillMaxWidth()) {
-        SectionLabel("Quick answers")
-        Text(
-            "Against 2,500 Melee Endurance, effective Melee Critical Hit chance is ${pct(critVs2500)} from sheet crit ${formatNum(meleeCrit)}.",
-            style = MaterialTheme.typography.bodySmall,
-            color = Palette.Text,
-        )
-        Text(
-            "+200 Melee Hit vs ${opponent.name}: ${pct(hitNow)} → ${pct(hitPlus)}. Heavy attack now: ${formatChance(heavy)}.",
-            style = MaterialTheme.typography.bodySmall,
-            color = Palette.TextMuted,
-        )
-    }
-}
 
 private fun formatChance(row: ProbabilityResult?): String = when {
     row == null || row.unknown || row.chance == null -> "Unknown"
@@ -310,10 +340,16 @@ private fun CombatResults(
     combat: CombatInputs,
 ) {
     val results = remember(breakdown, opponent, combat) {
-        CombatEvaluator.evaluateCombat(breakdown, opponent, combat)
+        CombatProbabilityEngine.evaluate(breakdown, opponent, combat)
     }
     Card(Modifier.fillMaxWidth()) {
-        SectionLabel("Probabilities")
+        SectionLabel(
+            if (combat.opponentContext == PvpOpponentContext.Unknown) {
+                "Character-sheet offensive ratings"
+            } else {
+                "Calculated PvP probabilities"
+            },
+        )
         results.forEach { row -> ProbabilityRow(row) }
     }
 }
@@ -382,6 +418,10 @@ private fun ProbabilityRow(row: ProbabilityResult) {
             Spacer(Modifier.width(Spacing.xs))
             Badge("Estimated stack", Palette.Derived, caps = false)
         }
+        if (row.hypothetical) {
+            Spacer(Modifier.width(Spacing.xs))
+            Badge("Hypothetical", Palette.Unverified, caps = false)
+        }
     }
     Divider()
 }
@@ -406,7 +446,7 @@ private fun OpponentEditor(model: AppModel, state: StatCalcSavedState, opponent:
                 it.contains("HeavyAttackEvasion")
         }
     Card(Modifier.fillMaxWidth()) {
-        Badge("Illustrative profiles", Palette.Unverified, caps = false)
+        Badge("Scenario profiles", Palette.Unverified, caps = false)
         Spacer(Modifier.height(Spacing.sm))
         Text(opponent.exampleNote, style = MaterialTheme.typography.bodySmall, color = Palette.TextFaint)
         Spacer(Modifier.height(Spacing.sm))
@@ -420,6 +460,21 @@ private fun OpponentEditor(model: AppModel, state: StatCalcSavedState, opponent:
         Spacer(Modifier.height(Spacing.md))
         keys.forEach { key ->
             OpponentStatField(model, opponent.id, key, opponent.stats[key])
+        }
+        Spacer(Modifier.height(Spacing.sm))
+        var saveName by remember(opponent.id) { mutableStateOf("") }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            BasicTextField(
+                value = saveName,
+                onValueChange = { saveName = it },
+                modifier = Modifier.weight(1f),
+                textStyle = MonoStyle.copy(color = Palette.Text),
+                cursorBrush = SolidColor(Palette.Accent),
+            )
+            ActionButton("Save profile as…", {
+                model.saveOpponentProfileAs(saveName)
+                saveName = ""
+            }, primary = true)
         }
     }
 }

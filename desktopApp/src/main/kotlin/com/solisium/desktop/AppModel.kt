@@ -274,7 +274,7 @@ class AppModel(private val scope: CoroutineScope) {
     var statCalcState by mutableStateOf(statCalcStore.load() ?: StatCalcPresets.freshState())
         private set
 
-    var statCalcTab by mutableStateOf(StatCalcTab.Overview)
+    var statCalcTab by mutableStateOf(StatCalcTab.CharacterStats)
         private set
 
     var statCalcSaveAsText by mutableStateOf("")
@@ -715,7 +715,7 @@ class AppModel(private val scope: CoroutineScope) {
     fun resetStatCalcDefaults() {
         statCalcState = StatCalcPresets.freshState()
         statCalcStore.save(statCalcState)
-        statCalcTab = StatCalcTab.Overview
+        statCalcTab = StatCalcTab.CharacterStats
         statCalcSaveAsText = ""
     }
 
@@ -764,6 +764,29 @@ class AppModel(private val scope: CoroutineScope) {
                 else -> state.compareBuildId
             }
             state.copy(builds = remaining, activeBuildId = active, compareBuildId = compare)
+        }
+    }
+
+    fun addDummyTestSession(session: com.solisium.core.statcalc.DummyTestSession) {
+        updateStatCalc { it.copy(dummySessions = it.dummySessions + session) }
+    }
+
+    fun addPvpObservation(session: com.solisium.core.statcalc.PvpObservationSession) {
+        updateStatCalc { it.copy(pvpObservations = it.pvpObservations + session) }
+    }
+
+    fun saveOpponentProfileAs(name: String) {
+        val trimmed = name.trim()
+        updateStatCalc { state ->
+            val source = state.opponents.first { it.id == state.activeOpponentId }
+            val copy = source.copy(
+                id = "opponent-${System.currentTimeMillis()}",
+                name = trimmed.ifEmpty { "${source.name} copy" },
+                isExample = false,
+                profileKind = com.solisium.core.statcalc.OpponentProfileKind.UserObserved,
+                exampleNote = "User-saved profile from observed or guildmate stats.",
+            )
+            state.copy(opponents = state.opponents + copy, activeOpponentId = copy.id)
         }
     }
 

@@ -43,6 +43,16 @@ import com.solisium.core.statcalc.FormulaConfidence
 import com.solisium.core.statcalc.SheetStatCatalog
 import com.solisium.core.statcalc.StatBreakdown
 import com.solisium.core.statcalc.StatCalcValidate
+import com.solisium.core.statcalc.CombatInputs
+import com.solisium.core.statcalc.CombatProbabilityEngine
+import com.solisium.core.statcalc.DamageType
+import com.solisium.core.statcalc.DummyTestSession
+import com.solisium.core.statcalc.DummyTesting
+import com.solisium.core.statcalc.DummyType
+import com.solisium.core.statcalc.OpponentProfile
+import com.solisium.core.statcalc.PvpEmpiricalValidation
+import com.solisium.core.statcalc.PvpObservationSession
+import com.solisium.core.statcalc.StatCalcSavedState
 import com.solisium.core.statcalc.ToggleEffect
 import com.solisium.desktop.AppModel
 import com.solisium.desktop.theme.MonoStyle
@@ -130,24 +140,27 @@ fun StatCalcSheetStatsEditor(model: AppModel, build: CharacterBuild) {
             Spacer(Modifier.height(Spacing.md))
             Text(group, style = MaterialTheme.typography.titleSmall, color = Palette.Text)
             val defs = SheetStatCatalog.statDefs.filter { it.group == group }
-            defs.chunked(2).forEach { row ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
-                    row.forEach { def ->
-                        Column(Modifier.weight(1f)) {
-                            Text(def.label, style = MaterialTheme.typography.bodySmall, color = Palette.TextMuted)
-                            val raw = build.sheetStats[def.id]
-                            StatCalcNumberField(
-                                value = raw,
-                                unknownAllowed = true,
-                                onValueChange = { parsed ->
-                                    model.updateActiveStatCalcBuild { b ->
-                                        b.copy(sheetStats = b.sheetStats + (def.id to parsed))
-                                    }
-                                },
-                            )
-                        }
-                    }
-                    if (row.size == 1) Spacer(Modifier.weight(1f))
+            defs.forEach { def ->
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+                ) {
+                    Text(
+                        def.label,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Palette.TextMuted,
+                        modifier = Modifier.width(240.dp),
+                    )
+                    StatCalcNumberField(
+                        value = build.sheetStats[def.id],
+                        unknownAllowed = true,
+                        onValueChange = { parsed ->
+                            model.updateActiveStatCalcBuild { b ->
+                                b.copy(sheetStats = b.sheetStats + (def.id to parsed))
+                            }
+                        },
+                    )
                 }
             }
         }
@@ -599,6 +612,189 @@ fun StatCalcDiminishingPanel(
             style = MaterialTheme.typography.bodySmall,
             color = Palette.TextMuted,
         )
+    }
+}
+
+@Composable
+fun StatCalcCharacterRawSummary(breakdown: Map<String, StatBreakdown>) {
+    val offense = listOf(
+        "meleeHitChance" to "Melee Hit",
+        "rangedHitChance" to "Ranged Hit",
+        "magicHitChance" to "Magic Hit",
+        "meleeCriticalHitChance" to "Melee Critical Hit",
+        "meleeHeavyAttackChance" to "Melee Heavy Attack",
+        "rangedHeavyAttackChance" to "Ranged Heavy Attack",
+    )
+    val defense = listOf(
+        "meleeEvasion" to "Melee Evasion",
+        "meleeEndurance" to "Melee Endurance",
+        "meleeHeavyAttackEvasion" to "Melee Heavy Attack Evasion",
+        "stunResistance" to "Stun Resistance",
+        "collisionResistance" to "Collision Resistance",
+    )
+    Card(Modifier.fillMaxWidth()) {
+        SectionLabel("What your character has (sheet totals)")
+        Text(
+            "Measured dummy results and PvP probabilities live on other tabs. These are character-sheet ratings only.",
+            style = MaterialTheme.typography.bodySmall,
+            color = Palette.TextFaint,
+        )
+        Spacer(Modifier.height(Spacing.sm))
+        Text("Offensive", style = MaterialTheme.typography.titleSmall, color = Palette.Text)
+        offense.forEach { (id, label) ->
+            val v = BuildAggregator.statValue(breakdown, id)
+            Text("$label: ${if (v == null) "Unknown" else formatNum(v)}", style = MaterialTheme.typography.bodySmall, color = Palette.TextMuted)
+        }
+        Spacer(Modifier.height(Spacing.sm))
+        Text("Defensive", style = MaterialTheme.typography.titleSmall, color = Palette.Text)
+        defense.forEach { (id, label) ->
+            val v = BuildAggregator.statValue(breakdown, id)
+            Text("$label: ${if (v == null) "Unknown" else formatNum(v)}", style = MaterialTheme.typography.bodySmall, color = Palette.TextMuted)
+        }
+    }
+}
+
+@Composable
+fun StatCalcDummyTestingPanel(model: AppModel, state: StatCalcSavedState, build: CharacterBuild) {
+    var dummyType by remember { mutableStateOf(DummyType.StandardPractice) }
+    var duration by remember { mutableStateOf(60.0) }
+    var totalDamage by remember { mutableStateOf(0.0) }
+    var attacks by remember { mutableStateOf(0.0) }
+    var crits by remember { mutableStateOf(0.0) }
+    var heavies by remember { mutableStateOf(0.0) }
+    var glances by remember { mutableStateOf(0.0) }
+    var weaponNotes by remember { mutableStateOf("") }
+    Card(Modifier.fillMaxWidth()) {
+        SectionLabel("Record dummy session (measured)")
+        Text(
+            "Dummy damage is observed training performance — not PvP hit chance and not an opponent's stats.",
+            style = MaterialTheme.typography.bodySmall,
+            color = Palette.TextFaint,
+        )
+        Spacer(Modifier.height(Spacing.sm))
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            DummyType.entries.forEach { type ->
+                ActionButton(type.label, { dummyType = type }, primary = dummyType == type)
+            }
+        }
+        fieldRow("Duration (sec)", duration) { duration = it ?: 0.0 }
+        fieldRow("Total damage", totalDamage) { totalDamage = it ?: 0.0 }
+        fieldRow("Attack count", attacks) { attacks = it ?: 0.0 }
+        fieldRow("Critical hits", crits) { crits = it ?: 0.0 }
+        fieldRow("Heavy attacks", heavies) { heavies = it ?: 0.0 }
+        fieldRow("Glancing hits (if noted)", glances) { glances = it ?: 0.0 }
+        Text("Weapon / rotation notes", style = MaterialTheme.typography.bodySmall, color = Palette.TextMuted)
+        BasicTextField(
+            value = weaponNotes,
+            onValueChange = { weaponNotes = it },
+            modifier = Modifier.fillMaxWidth(),
+            textStyle = MonoStyle.copy(color = Palette.Text),
+        )
+        Spacer(Modifier.height(Spacing.sm))
+        ActionButton("Save session", {
+            model.addDummyTestSession(
+                DummyTestSession(
+                    id = "dummy-${System.currentTimeMillis()}",
+                    buildId = build.id,
+                    dummyType = dummyType,
+                    weaponNotes = weaponNotes,
+                    durationSec = duration,
+                    totalDamage = totalDamage,
+                    attackCount = attacks.toInt(),
+                    criticalHits = crits.toInt(),
+                    heavyAttacks = heavies.toInt(),
+                    glancingHits = glances.toInt(),
+                    notes = "",
+                ),
+            )
+        }, primary = true)
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        state.dummySessions.filter { it.buildId == build.id }.forEach { session ->
+      val metrics = DummyTesting.analyze(session)
+      Card(Modifier.fillMaxWidth()) {
+          Text("${session.dummyType.label} · ${session.durationSec.toInt()}s", color = Palette.Text)
+          Text("DPS ${metrics.dps?.let { "%.0f".format(it) } ?: "—"} · Avg/hit ${metrics.avgDamagePerHit?.let { "%.1f".format(it) } ?: "—"}", style = MaterialTheme.typography.bodySmall, color = Palette.TextMuted)
+          Text(
+              "Crit ${pct(metrics.critFrequency)} · Heavy ${pct(metrics.heavyFrequency)} · Glance ${pct(metrics.glanceFrequency)}",
+              style = MaterialTheme.typography.bodySmall,
+              color = Palette.Derived,
+          )
+        }
+        }
+    }
+}
+
+@Composable
+private fun fieldRow(label: String, value: Double, onValue: (Double?) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 2.dp)) {
+        Text(label, modifier = Modifier.width(160.dp), style = MaterialTheme.typography.bodySmall, color = Palette.TextMuted)
+        StatCalcNumberField(value = value, onValueChange = onValue, width = 120.dp)
+    }
+}
+
+private fun pct(value: Double?): String = when (value) {
+    null -> "—"
+    else -> "${"%.1f".format(value * 100)}%"
+}
+
+@Composable
+fun StatCalcPvpObservationPanel(
+    model: AppModel,
+    state: StatCalcSavedState,
+    breakdown: Map<String, StatBreakdown>,
+    opponent: OpponentProfile,
+    combat: CombatInputs,
+) {
+    var label by remember { mutableStateOf("Manual meter entry") }
+    var attempts by remember { mutableStateOf(100.0) }
+    var hits by remember { mutableStateOf(95.0) }
+    var crits by remember { mutableStateOf(40.0) }
+    var heavies by remember { mutableStateOf(20.0) }
+    val predicted = remember(breakdown, opponent, combat) {
+        CombatProbabilityEngine.evaluate(breakdown, opponent, combat)
+    }
+    Card(Modifier.fillMaxWidth()) {
+        SectionLabel("Empirical PvP validation (manual entry)")
+        Text(
+            "Enter combat-meter style counts. This does not infer an opponent's exact defensive stats.",
+            style = MaterialTheme.typography.bodySmall,
+            color = Palette.TextFaint,
+        )
+        fieldRow("Attempts", attempts) { attempts = it ?: 0.0 }
+        fieldRow("Hits", hits) { hits = it ?: 0.0 }
+        fieldRow("Critical hits", crits) { crits = it ?: 0.0 }
+        fieldRow("Heavy attacks", heavies) { heavies = it ?: 0.0 }
+        ActionButton("Compare to prediction", {
+            val session = PvpObservationSession(
+                id = "pvp-${System.currentTimeMillis()}",
+                buildId = state.activeBuildId,
+                label = label,
+                damageType = combat.damageType,
+                attempts = attempts.toInt(),
+                hits = hits.toInt(),
+                criticalHits = crits.toInt(),
+                heavyAttacks = heavies.toInt(),
+                glancingHits = 0,
+                durationSec = 0.0,
+                notes = "",
+            )
+            model.addPvpObservation(session)
+        }, primary = true)
+        val last = state.pvpObservations.lastOrNull { it.buildId == state.activeBuildId }
+        if (last != null) {
+            Spacer(Modifier.height(Spacing.sm))
+            PvpEmpiricalValidation.compare(predicted, last).forEach { row ->
+                Text(
+                    "${row.metric}: predicted ${pct(row.predicted)} · observed ${pct(row.observed)} (n=${row.observations})",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (row.sufficientSample) Palette.Text else Palette.Unverified,
+                )
+                if (row.note.isNotEmpty()) {
+                    Text(row.note, style = MaterialTheme.typography.bodySmall, color = Palette.TextFaint)
+                }
+            }
+        }
     }
 }
 

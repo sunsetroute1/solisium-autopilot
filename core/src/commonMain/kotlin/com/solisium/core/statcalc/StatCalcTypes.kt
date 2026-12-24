@@ -6,6 +6,27 @@ enum class FormulaStatus { Confirmed, Community, Estimated, Unknown }
 
 enum class CombatMode { Pve, OpenWorld, Battlegrounds, Arena }
 
+/** How defender stats are supplied for PvP probability (never mix with dummy testing). */
+enum class PvpOpponentContext {
+    /** Defender stats unknown — show attacker ratings only. */
+    Unknown,
+    /** User-entered defender stats from a known opponent or guildmate sheet. */
+    KnownDefender,
+    /** Illustrative scenario profile — probabilities are hypothetical. */
+    ScenarioSimulation,
+}
+
+enum class OpponentProfileKind {
+    IllustrativeScenario,
+    UserObserved,
+}
+
+enum class DummyType(val label: String) {
+    StandardPractice("Standard practice dummy"),
+    PowerfulPractice("Powerful practice dummy"),
+    Other("Other"),
+}
+
 enum class DamageType { Melee, Ranged, Magic }
 
 enum class Facing { None, Front, Side, Back }
@@ -105,6 +126,7 @@ data class OpponentProfile(
     val isExample: Boolean,
     val exampleNote: String,
     val stats: Map<String, Double>,
+    val profileKind: OpponentProfileKind = OpponentProfileKind.IllustrativeScenario,
 )
 
 data class CombatInputs(
@@ -115,6 +137,7 @@ data class CombatInputs(
     val includeBossStats: Boolean,
     val includeDirectional: Boolean,
     val skillBaseCcChance: Double,
+    val opponentContext: PvpOpponentContext = PvpOpponentContext.ScenarioSimulation,
 )
 
 data class ProbabilityResult(
@@ -125,8 +148,55 @@ data class ProbabilityResult(
     val chance: Double?,
     val unknown: Boolean,
     val estimated: Boolean,
+    val hypothetical: Boolean = false,
     val formulaId: String,
     val notes: List<String>,
+)
+
+data class DummyTestSession(
+    val id: String,
+    val buildId: String,
+    val dummyType: DummyType,
+    val weaponNotes: String,
+    val durationSec: Double,
+    val totalDamage: Double,
+    val attackCount: Int,
+    val criticalHits: Int,
+    val heavyAttacks: Int,
+    val glancingHits: Int,
+    val notes: String,
+)
+
+data class DummyTestMetrics(
+    val dps: Double?,
+    val avgDamagePerHit: Double?,
+    val critFrequency: Double?,
+    val heavyFrequency: Double?,
+    val glanceFrequency: Double?,
+    val attacksPerSecond: Double?,
+)
+
+data class PvpObservationSession(
+    val id: String,
+    val buildId: String,
+    val label: String,
+    val damageType: DamageType,
+    val attempts: Int,
+    val hits: Int,
+    val criticalHits: Int,
+    val heavyAttacks: Int,
+    val glancingHits: Int,
+    val durationSec: Double,
+    val notes: String,
+)
+
+data class PvpValidationRow(
+    val metric: String,
+    val predicted: Double?,
+    val observed: Double?,
+    val observations: Int,
+    val sufficientSample: Boolean,
+    val note: String,
 )
 
 data class CompareRow(
@@ -155,4 +225,6 @@ data class StatCalcSavedState(
     val combat: CombatInputs,
     val thresholds: List<AttributeThreshold>,
     val perPoint: List<PerPointBonus>,
+    val dummySessions: List<DummyTestSession> = emptyList(),
+    val pvpObservations: List<PvpObservationSession> = emptyList(),
 )

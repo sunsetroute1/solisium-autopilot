@@ -48,7 +48,21 @@ class StatCalcStore(
         }
         append("  ],\n")
         append("  \"thresholds\": ").append(encodeThresholds(state.thresholds)).append(",\n")
-        append("  \"perPoint\": ").append(encodePerPoint(state.perPoint)).append("\n")
+        append("  \"perPoint\": ").append(encodePerPoint(state.perPoint)).append(",\n")
+        append("  \"dummySessions\": [\n")
+        state.dummySessions.forEachIndexed { i, s ->
+            append(encodeDummySession(s, "    "))
+            if (i < state.dummySessions.lastIndex) append(",")
+            append("\n")
+        }
+        append("  ],\n")
+        append("  \"pvpObservations\": [\n")
+        state.pvpObservations.forEachIndexed { i, s ->
+            append(encodePvpObservation(s, "    "))
+            if (i < state.pvpObservations.lastIndex) append(",")
+            append("\n")
+        }
+        append("  ]\n")
         append("}\n")
     }
 
@@ -59,8 +73,10 @@ class StatCalcStore(
         val opponents = root.arr("opponents").map { decodeOpponent(it.asObj()) }
         val thresholdRows = root.arr("thresholds")
         val perPointRows = root.arr("perPoint")
+        val dummyRows = root.arr("dummySessions")
+        val pvpRows = root.arr("pvpObservations")
         return StatCalcSavedState(
-            version = version.coerceAtLeast(2),
+            version = version.coerceAtLeast(3),
             builds = builds.ifEmpty { StatCalcPresets.defaultBuilds() },
             opponents = opponents.ifEmpty { StatCalcPresets.defaultOpponents() },
             activeBuildId = root.str("activeBuildId") ?: builds.first().id,
@@ -77,6 +93,8 @@ class StatCalcStore(
             } else {
                 perPointRows.mapNotNull { decodePerPoint(it as? JsonValue.Obj) }
             },
+            dummySessions = dummyRows.mapNotNull { decodeDummySession(it as? JsonValue.Obj) },
+            pvpObservations = pvpRows.mapNotNull { decodePvpObservation(it as? JsonValue.Obj) },
         )
     }
 
@@ -147,12 +165,19 @@ class StatCalcStore(
         obj.obj("stats")?.fields?.forEach { (k, v) ->
             (v as? JsonValue.Num)?.let { stats[k] = it.value }
         }
+        val isExample = obj.bool("isExample") == true
+        val kind = when (obj.str("profileKind")) {
+            "userObserved" -> OpponentProfileKind.UserObserved
+            "illustrativeScenario" -> OpponentProfileKind.IllustrativeScenario
+            else -> if (isExample) OpponentProfileKind.IllustrativeScenario else OpponentProfileKind.UserObserved
+        }
         return OpponentProfile(
             id = obj.str("id") ?: "opponent",
             name = obj.str("name") ?: "Opponent",
-            isExample = obj.bool("isExample") == true,
+            isExample = isExample,
             exampleNote = obj.str("exampleNote") ?: "",
             stats = stats,
+            profileKind = kind,
         )
     }
 
@@ -178,6 +203,11 @@ class StatCalcStore(
         includeBossStats = obj.bool("includeBossStats") == true,
         includeDirectional = obj.bool("includeDirectional") == true,
         skillBaseCcChance = obj.double("skillBaseCcChance") ?: 0.7,
+        opponentContext = when (obj.str("opponentContext")) {
+            "unknown" -> PvpOpponentContext.Unknown
+            "knownDefender" -> PvpOpponentContext.KnownDefender
+            else -> PvpOpponentContext.ScenarioSimulation
+        },
     )
 
     private fun encodeBuild(build: CharacterBuild, indent: String): String = buildString {
@@ -390,6 +420,9 @@ class StatCalcStore(
         append(indent).append("  \"name\": ").append(q(o.name)).append(",\n")
         append(indent).append("  \"isExample\": ").append(o.isExample).append(",\n")
         append(indent).append("  \"exampleNote\": ").append(q(o.exampleNote)).append(",\n")
+        append(indent).append("  \"profileKind\": ")
+            .append(q(if (o.profileKind == OpponentProfileKind.UserObserved) "userObserved" else "illustrativeScenario"))
+            .append(",\n")
         append(indent).append("  \"stats\": {\n")
         o.stats.entries.forEachIndexed { i, (k, v) ->
             append(indent).append("    ").append(q(k)).append(": ").append(v)
@@ -408,8 +441,91 @@ class StatCalcStore(
         append("    \"includePvpStats\": ").append(c.includePvpStats).append(",\n")
         append("    \"includeBossStats\": ").append(c.includeBossStats).append(",\n")
         append("    \"includeDirectional\": ").append(c.includeDirectional).append(",\n")
-        append("    \"skillBaseCcChance\": ").append(c.skillBaseCcChance).append("\n")
+        append("    \"skillBaseCcChance\": ").append(c.skillBaseCcChance).append(",\n")
+        append("    \"opponentContext\": ").append(q(contextSlug(c.opponentContext))).append("\n")
         append("  }")
+    }
+
+    private fun contextSlug(ctx: PvpOpponentContext): String = when (ctx) {
+        PvpOpponentContext.Unknown -> "unknown"
+        PvpOpponentContext.KnownDefender -> "knownDefender"
+        PvpOpponentContext.ScenarioSimulation -> "scenarioSimulation"
+    }
+
+    private fun encodeDummySession(s: DummyTestSession, indent: String): String = buildString {
+        append(indent).append("{\n")
+        append(indent).append("  \"id\": ").append(q(s.id)).append(",\n")
+        append(indent).append("  \"buildId\": ").append(q(s.buildId)).append(",\n")
+        append(indent).append("  \"dummyType\": ").append(q(s.dummyType.name.lowercase())).append(",\n")
+        append(indent).append("  \"weaponNotes\": ").append(q(s.weaponNotes)).append(",\n")
+        append(indent).append("  \"durationSec\": ").append(s.durationSec).append(",\n")
+        append(indent).append("  \"totalDamage\": ").append(s.totalDamage).append(",\n")
+        append(indent).append("  \"attackCount\": ").append(s.attackCount).append(",\n")
+        append(indent).append("  \"criticalHits\": ").append(s.criticalHits).append(",\n")
+        append(indent).append("  \"heavyAttacks\": ").append(s.heavyAttacks).append(",\n")
+        append(indent).append("  \"glancingHits\": ").append(s.glancingHits).append(",\n")
+        append(indent).append("  \"notes\": ").append(q(s.notes)).append("\n")
+        append(indent).append("}")
+    }
+
+    private fun decodeDummySession(obj: JsonValue.Obj?): DummyTestSession? {
+        if (obj == null) return null
+        val type = when (obj.str("dummyType")) {
+            "powerfulpractice" -> DummyType.PowerfulPractice
+            "other" -> DummyType.Other
+            else -> DummyType.StandardPractice
+        }
+        return DummyTestSession(
+            id = obj.str("id") ?: "dummy",
+            buildId = obj.str("buildId") ?: "",
+            dummyType = type,
+            weaponNotes = obj.str("weaponNotes") ?: "",
+            durationSec = obj.double("durationSec") ?: 0.0,
+            totalDamage = obj.double("totalDamage") ?: 0.0,
+            attackCount = obj.long("attackCount")?.toInt() ?: 0,
+            criticalHits = obj.long("criticalHits")?.toInt() ?: 0,
+            heavyAttacks = obj.long("heavyAttacks")?.toInt() ?: 0,
+            glancingHits = obj.long("glancingHits")?.toInt() ?: 0,
+            notes = obj.str("notes") ?: "",
+        )
+    }
+
+    private fun encodePvpObservation(s: PvpObservationSession, indent: String): String = buildString {
+        append(indent).append("{\n")
+        append(indent).append("  \"id\": ").append(q(s.id)).append(",\n")
+        append(indent).append("  \"buildId\": ").append(q(s.buildId)).append(",\n")
+        append(indent).append("  \"label\": ").append(q(s.label)).append(",\n")
+        append(indent).append("  \"damageType\": ").append(q(s.damageType.name.lowercase())).append(",\n")
+        append(indent).append("  \"attempts\": ").append(s.attempts).append(",\n")
+        append(indent).append("  \"hits\": ").append(s.hits).append(",\n")
+        append(indent).append("  \"criticalHits\": ").append(s.criticalHits).append(",\n")
+        append(indent).append("  \"heavyAttacks\": ").append(s.heavyAttacks).append(",\n")
+        append(indent).append("  \"glancingHits\": ").append(s.glancingHits).append(",\n")
+        append(indent).append("  \"durationSec\": ").append(s.durationSec).append(",\n")
+        append(indent).append("  \"notes\": ").append(q(s.notes)).append("\n")
+        append(indent).append("}")
+    }
+
+    private fun decodePvpObservation(obj: JsonValue.Obj?): PvpObservationSession? {
+        if (obj == null) return null
+        val damageType = when (obj.str("damageType")) {
+            "ranged" -> DamageType.Ranged
+            "magic" -> DamageType.Magic
+            else -> DamageType.Melee
+        }
+        return PvpObservationSession(
+            id = obj.str("id") ?: "pvp-obs",
+            buildId = obj.str("buildId") ?: "",
+            label = obj.str("label") ?: "Session",
+            damageType = damageType,
+            attempts = obj.long("attempts")?.toInt() ?: 0,
+            hits = obj.long("hits")?.toInt() ?: 0,
+            criticalHits = obj.long("criticalHits")?.toInt() ?: 0,
+            heavyAttacks = obj.long("heavyAttacks")?.toInt() ?: 0,
+            glancingHits = obj.long("glancingHits")?.toInt() ?: 0,
+            durationSec = obj.double("durationSec") ?: 0.0,
+            notes = obj.str("notes") ?: "",
+        )
     }
 
     private fun attributeId(key: String): AttributeId? = when (key.lowercase()) {
