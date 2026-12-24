@@ -172,7 +172,7 @@ object CombatEvaluator {
         results += probability(
             "hit", "${labelType(inputs.damageType)} Hit", hitOff, evaDef,
             if (hitOff.value != null && evaDef.value != null) {
-                CombatFormulas.hitChance(hitOff.value, evaDef.value, hitCap)
+                CombatFormulas.hitChance(hitOff.value, evaDef.value, hitCap, ruleset.hitCurveK)
             } else null,
             "hit-vs-evasion",
             ruleset = ruleset,
@@ -184,7 +184,7 @@ object CombatEvaluator {
         results += probability(
             "crit", "${labelType(inputs.damageType)} Critical Hit", critOff, endDef,
             if (critOff.value != null && endDef.value != null) {
-                CombatFormulas.critChance(critOff.value, endDef.value, critCap)
+                CombatFormulas.critChance(critOff.value, endDef.value, critCap, ruleset.hitCurveK)
             } else null,
             "crit-vs-endurance",
             ruleset = ruleset,
@@ -205,7 +205,7 @@ object CombatEvaluator {
         results += probability(
             "heavy", "${labelType(inputs.damageType)} Heavy Attack", heavyOff, haeDef,
             if (heavyOff.value != null && haeDef.value != null) {
-                CombatFormulas.heavyAttackChance(heavyOff.value, haeDef.value, heavyCap)
+                CombatFormulas.heavyAttackChance(heavyOff.value, haeDef.value, heavyCap, ruleset.hitCurveK)
             } else null,
             "heavy-vs-hae",
             ruleset = ruleset,
@@ -218,7 +218,7 @@ object CombatEvaluator {
             "stun", "Stun land chance",
             EffectiveStat(stunChance, false, emptyList()), stunDef,
             if (stunChance != null && stunDef.value != null) {
-                CombatFormulas.ccLandChance(stunChance, stunDef.value, inputs.skillBaseCcChance, ccCap)
+                CombatFormulas.ccLandChance(stunChance, stunDef.value, inputs.skillBaseCcChance, ccCap, ruleset.ccCurveK)
             } else null,
             "stun-vs-resist",
             ruleset = ruleset,
@@ -230,7 +230,7 @@ object CombatEvaluator {
             "collision", "Collision land chance",
             EffectiveStat(collisionChance, false, emptyList()), collisionDef,
             if (collisionChance != null && collisionDef.value != null) {
-                CombatFormulas.ccLandChance(collisionChance, collisionDef.value, inputs.skillBaseCcChance, ccCap)
+                CombatFormulas.ccLandChance(collisionChance, collisionDef.value, inputs.skillBaseCcChance, ccCap, ruleset.ccCurveK)
             } else null,
             "collision-vs-resist",
             ruleset = ruleset,

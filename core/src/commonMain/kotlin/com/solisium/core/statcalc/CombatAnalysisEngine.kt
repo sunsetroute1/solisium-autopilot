@@ -10,9 +10,14 @@ object CombatAnalysisEngine {
 
     fun aggregate(
         build: CharacterBuild,
+        ruleset: CombatRulesetSnapshot,
         thresholds: List<AttributeThreshold>,
         perPoint: List<PerPointBonus>,
-    ): Map<String, StatBreakdown> = StatAggregationEngine.aggregate(build, thresholds, perPoint)
+    ): Map<String, StatBreakdown> = StatAggregationEngine.aggregate(
+        build,
+        CombatRulesetRegistry.thresholdsFor(ruleset, thresholds),
+        CombatRulesetRegistry.perPointFor(ruleset, perPoint),
+    )
 
     fun combatProbabilities(
         breakdown: Map<String, StatBreakdown>,
@@ -37,23 +42,26 @@ object CombatAnalysisEngine {
 
     fun damageSimulation(
         breakdown: Map<String, StatBreakdown>,
+        opponent: OpponentProfile,
         inputs: CombatInputs,
         skills: List<DamageSkillDefinition>,
         ruleset: CombatRulesetSnapshot,
-    ): DamageSimulationResult = DamageSimulator.simulate(breakdown, inputs, skills, ruleset)
+    ): DamageSimulationResult = DamageSimulator.simulate(breakdown, opponent, inputs, skills, ruleset)
 
-    fun optimizeStatInvestments(
+    fun optimizeRatingExchanges(
         breakdown: Map<String, StatBreakdown>,
         opponent: OpponentProfile,
         inputs: CombatInputs,
         ruleset: CombatRulesetSnapshot,
-        increments: List<Int> = listOf(50, 100),
-    ): List<StatExchangeSuggestion> = BuildOptimizer.suggestAttributeIncrements(
+        perPoint: List<PerPointBonus>,
+        amount: Int = 100,
+    ): List<RatingExchangeResult> = BuildOptimizer.suggestSpecExchanges(
         breakdown,
         opponent,
         inputs,
         ruleset,
-        increments,
+        perPoint,
+        amount,
     )
 
     fun compareRulesets(

@@ -71,6 +71,13 @@ class StatCalcStore(
             append("\n")
         }
         append("  ],\n")
+        append("  \"damageSkills\": [\n")
+        state.damageSkills.forEachIndexed { i, s ->
+            append(encodeDamageSkill(s, "    "))
+            if (i < state.damageSkills.lastIndex) append(",")
+            append("\n")
+        }
+        append("  ],\n")
         append("  \"combatHistory\": [\n")
         state.combatHistory.forEachIndexed { i, h ->
             append(encodeHistory(h, "    "))
@@ -92,6 +99,7 @@ class StatCalcStore(
         val pvpRows = root.arr("pvpObservations")
         val rulesetRows = root.arr("customRulesets")
         val historyRows = root.arr("combatHistory")
+        val damageSkillRows = root.arr("damageSkills")
         return StatCalcSavedState(
             version = version.coerceAtLeast(4),
             builds = builds.ifEmpty { StatCalcPresets.defaultBuilds() },
@@ -115,8 +123,67 @@ class StatCalcStore(
             activeRulesetId = root.str("activeRulesetId") ?: CombatRulesetRegistry.DEFAULT_ID,
             customRulesets = rulesetRows.mapNotNull { decodeRuleset(it as? JsonValue.Obj) },
             combatHistory = historyRows.mapNotNull { decodeHistory(it as? JsonValue.Obj) },
+            damageSkills = damageSkillRows.mapNotNull { decodeDamageSkill(it as? JsonValue.Obj) },
         )
     }
+
+    fun exportStateJson(state: StatCalcSavedState): String = encode(state)
+
+    fun importStateJson(text: String): StatCalcSavedState? = runCatching { decode(text) }.getOrNull()
+
+    fun exportBuildJson(build: CharacterBuild): String = encodeBuild(build, indent = "  ")
+
+    fun importBuildJson(text: String): CharacterBuild? = runCatching {
+        decodeBuild(JsonParser.parse(text).asObj())
+    }.getOrNull()
+
+    fun exportStatsCsv(breakdown: Map<String, StatBreakdown>): String {
+        val header = "statId,total,unknown,contributions"
+        val rows = breakdown.values.sortedBy { it.statId }.map { row ->
+            val contrib = row.contributions.joinToString("|") { "${it.source}:${it.label}:${it.value}" }
+            "${row.statId},${row.total ?: ""},${row.unknown},\"$contrib\""
+        }
+        return (listOf(header) + rows).joinToString("\n")
+    }
+
+    fun importStatsCsv(text: String): Map<String, StatBreakdown> {
+        return text.lineSequence().drop(1).mapNotNull { line ->
+            val parts = line.split(",", limit = 4)
+            if (parts.size < 3) return@mapNotNull null
+            val id = parts[0]
+            val total = parts[1].toDoubleOrNull()
+            val unknown = parts[2].toBooleanStrictOrNull() ?: false
+            id to StatBreakdown(id, total, unknown, emptyList())
+        }.toMap()
+    }
+
+    fun exportDummySessionsJson(sessions: List<DummyTestSession>): String = buildString {
+        append("[\n")
+        sessions.forEachIndexed { i, s ->
+            append(encodeDummySession(s, "  "))
+            if (i < sessions.lastIndex) append(",")
+            append("\n")
+        }
+        append("]")
+    }
+
+    fun importDummySessionsJson(text: String): List<DummyTestSession> =
+        (JsonParser.parse(text) as? JsonValue.Arr)?.items?.mapNotNull { decodeDummySession(it as? JsonValue.Obj) }
+            ?: emptyList()
+
+    fun exportPvpObservationsJson(sessions: List<PvpObservationSession>): String = buildString {
+        append("[\n")
+        sessions.forEachIndexed { i, s ->
+            append(encodePvpObservation(s, "  "))
+            if (i < sessions.lastIndex) append(",")
+            append("\n")
+        }
+        append("]")
+    }
+
+    fun importPvpObservationsJson(text: String): List<PvpObservationSession> =
+        (JsonParser.parse(text) as? JsonValue.Arr)?.items?.mapNotNull { decodePvpObservation(it as? JsonValue.Obj) }
+            ?: emptyList()
 
     private fun decodeBuild(obj: JsonValue.Obj): CharacterBuild {
         val attrs = mutableMapOf<AttributeId, Int>()
@@ -628,7 +695,12 @@ class StatCalcStore(
         append(indent).append("  \"arenaHitCap\": ").append(encodeGapCap(r.arenaHitCap)).append(",\n")
         append(indent).append("  \"arenaCritCap\": ").append(encodeGapCap(r.arenaCritCap)).append(",\n")
         append(indent).append("  \"arenaHeavyCap\": ").append(encodeGapCap(r.arenaHeavyCap)).append(",\n")
-        append(indent).append("  \"arenaCcCap\": ").append(encodeGapCap(r.arenaCcCap)).append("\n")
+        append(indent).append("  \"arenaCcCap\": ").append(encodeGapCap(r.arenaCcCap)).append(",\n")
+        append(indent).append("  \"hitCurveK\": ").append(r.hitCurveK).append(",\n")
+        append(indent).append("  \"ccCurveK\": ").append(r.ccCurveK).append(",\n")
+        append(indent).append("  \"sdbDenominator\": ").append(r.sdbDenominator).append(",\n")
+        append(indent).append("  \"sdrDenominator\": ").append(r.sdrDenominator).append(",\n")
+        append(indent).append("  \"defenseMitigationK\": ").append(r.defenseMitigationK).append("\n")
         append(indent).append("}")
     }
 
@@ -659,6 +731,56 @@ class StatCalcStore(
             arenaCritCap = cap("arenaCritCap", def.arenaCritCap),
             arenaHeavyCap = cap("arenaHeavyCap", def.arenaHeavyCap),
             arenaCcCap = cap("arenaCcCap", def.arenaCcCap),
+            hitCurveK = obj.double("hitCurveK") ?: def.hitCurveK,
+            ccCurveK = obj.double("ccCurveK") ?: def.ccCurveK,
+            sdbDenominator = obj.double("sdbDenominator") ?: def.sdbDenominator,
+            sdrDenominator = obj.double("sdrDenominator") ?: def.sdrDenominator,
+            defenseMitigationK = obj.double("defenseMitigationK") ?: def.defenseMitigationK,
+        )
+    }
+
+    private fun encodeDamageSkill(s: DamageSkillDefinition, indent: String): String = buildString {
+        append(indent).append("{\n")
+        append(indent).append("  \"id\": ").append(q(s.id)).append(",\n")
+        append(indent).append("  \"name\": ").append(q(s.name)).append(",\n")
+        append(indent).append("  \"weapon\": ").append(q(s.weapon)).append(",\n")
+        append(indent).append("  \"baseDamage\": ").append(s.baseDamage).append(",\n")
+        append(indent).append("  \"coefficient\": ").append(s.coefficient).append(",\n")
+        append(indent).append("  \"hitCount\": ").append(s.hitCount).append(",\n")
+        append(indent).append("  \"damageType\": ").append(q(damageSlug(s.damageType))).append(",\n")
+        append(indent).append("  \"critEligible\": ").append(s.critEligible).append(",\n")
+        append(indent).append("  \"heavyEligible\": ").append(s.heavyEligible).append(",\n")
+        append(indent).append("  \"confidence\": ").append(q(s.confidence.name.lowercase())).append(",\n")
+        append(indent).append("  \"notes\": ").append(q(s.notes)).append("\n")
+        append(indent).append("}")
+    }
+
+    private fun decodeDamageSkill(obj: JsonValue.Obj?): DamageSkillDefinition? {
+        if (obj == null) return null
+        val id = obj.str("id") ?: return null
+        val type = when (obj.str("damageType")) {
+            "ranged" -> DamageType.Ranged
+            "magic" -> DamageType.Magic
+            else -> DamageType.Melee
+        }
+        val conf = when (obj.str("confidence")) {
+            "confirmed" -> FormulaStatus.Confirmed
+            "community" -> FormulaStatus.Community
+            "estimated" -> FormulaStatus.Estimated
+            else -> FormulaStatus.Unknown
+        }
+        return DamageSkillDefinition(
+            id = id,
+            name = obj.str("name") ?: id,
+            weapon = obj.str("weapon") ?: WeaponFamily.Greatsword.label,
+            baseDamage = obj.double("baseDamage") ?: 0.0,
+            coefficient = obj.double("coefficient") ?: 1.0,
+            hitCount = obj.long("hitCount")?.toInt() ?: 1,
+            damageType = type,
+            critEligible = obj.bool("critEligible") != false,
+            heavyEligible = obj.bool("heavyEligible") != false,
+            confidence = conf,
+            notes = obj.str("notes") ?: "Experimental user parameters.",
         )
     }
 

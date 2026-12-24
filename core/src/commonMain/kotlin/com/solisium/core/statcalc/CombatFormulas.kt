@@ -13,36 +13,36 @@ object CombatFormulas {
         return clamp(gap, cap.min, cap.max)
     }
 
-    fun curveAdvantage(advantage: Double, k: Double = CURVE_K): Double {
+    fun curveAdvantage(advantage: Double, k: Double): Double {
         if (advantage <= 0) return 0.0
         return advantage / (advantage + k)
     }
 
-    fun evasionChance(evasion: Double, hit: Double, cap: GapCap? = null): Double {
+    fun evasionChance(evasion: Double, hit: Double, cap: GapCap? = null, k: Double = CURVE_K): Double {
         val gap = clampGap(hit - evasion, cap)
         if (gap >= 0) return 0.0
-        return curveAdvantage(-gap)
+        return curveAdvantage(-gap, k)
     }
 
-    fun hitChance(hit: Double, evasion: Double, cap: GapCap? = null): Double =
-        1.0 - evasionChance(evasion, hit, cap)
+    fun hitChance(hit: Double, evasion: Double, cap: GapCap? = null, k: Double = CURVE_K): Double =
+        1.0 - evasionChance(evasion, hit, cap, k)
 
-    fun critChance(crit: Double, endurance: Double, cap: GapCap? = null): Double {
+    fun critChance(crit: Double, endurance: Double, cap: GapCap? = null, k: Double = CURVE_K): Double {
         val gap = clampGap(crit - endurance, cap)
         if (gap <= 0) return 0.0
-        return curveAdvantage(gap)
+        return curveAdvantage(gap, k)
     }
 
     fun glanceChance(endurance: Double, crit: Double, cap: GapCap? = null): Double {
         val gap = clampGap(crit - endurance, cap)
         if (gap >= 0) return 0.0
-        return curveAdvantage(-gap)
+        return curveAdvantage(-gap, CURVE_K)
     }
 
-    fun heavyAttackChance(heavy: Double, heavyEvasion: Double, cap: GapCap? = null): Double {
+    fun heavyAttackChance(heavy: Double, heavyEvasion: Double, cap: GapCap? = null, k: Double = CURVE_K): Double {
         val gap = clampGap(heavy - heavyEvasion, cap)
         if (gap <= 0) return 0.0
-        return curveAdvantage(gap)
+        return curveAdvantage(gap, k)
     }
 
     fun ccLandChance(
@@ -50,20 +50,21 @@ object CombatFormulas {
         resistance: Double,
         baseChance: Double,
         cap: GapCap? = null,
+        ccK: Double = CC_CURVE_K,
     ): Double {
         val base = clamp(baseChance, 0.0, 1.0)
         val gap = clampGap(chance - resistance, cap)
         if (gap == 0.0) return base
         if (gap < 0) {
             val x = -gap
-            return base * (CC_CURVE_K / (CC_CURVE_K + x))
+            return base * (ccK / (ccK + x))
         }
-        return 1.0 - (1.0 - base) * (CC_CURVE_K / (CC_CURVE_K + gap))
+        return 1.0 - (1.0 - base) * (ccK / (ccK + gap))
     }
 
-    fun skillDamageBoostPct(sdb: Double): Double {
+    fun skillDamageBoostPct(sdb: Double, denominator: Double = 1000.0): Double {
         if (sdb <= 0) return 0.0
-        return sdb / (sdb + 1000)
+        return sdb / (sdb + denominator)
     }
 
     fun skillDamageResistPct(sdr: Double): Double {

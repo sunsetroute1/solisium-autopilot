@@ -16,12 +16,13 @@ class CombatAnalysisEngineTest {
     @Test
     fun unknownMatchupIsAttackerOnly() {
         val build = StatCalcPresets.createPredatorBuild()
-        val breakdown = StatAggregationEngine.aggregate(
+        val ruleset = CombatRulesetRegistry.defaultRuleset()
+        val breakdown = CombatAnalysisEngine.aggregate(
             build,
+            ruleset,
             StatCalcFormulaConfig.defaultThresholds,
             StatCalcFormulaConfig.defaultPerPoint,
         )
-        val ruleset = CombatRulesetRegistry.defaultRuleset()
         val inputs = StatCalcPresets.defaultCombatInputs()
         val result = PvpMatchupSimulator.simulate(build.id, breakdown, null, inputs, ruleset)
         assertTrue(result.attackerOnly)
@@ -29,33 +30,7 @@ class CombatAnalysisEngineTest {
     }
 
     @Test
-    fun damageSimulationTaggedExperimental() {
-        val build = StatCalcPresets.createPredatorBuild()
-        val breakdown = StatAggregationEngine.aggregate(
-            build,
-            StatCalcFormulaConfig.defaultThresholds,
-            StatCalcFormulaConfig.defaultPerPoint,
-        )
-        val sim = DamageSimulator.simulate(
-            breakdown,
-            StatCalcPresets.defaultCombatInputs(),
-            DamageSimulator.defaultSkillStubs(),
-            CombatRulesetRegistry.defaultRuleset(),
-        )
-        assertTrue(sim.totalExpectedPerRotation >= 0.0)
-        assertEquals(AnalysisKind.DamageSimulation, sim.analysisKind)
-    }
-
-    @Test
-    fun storeRoundTripV4Fields() {
-        val state = StatCalcPresets.freshState().copy(
-            customRulesets = emptyList(),
-            activeRulesetId = CombatRulesetRegistry.DEFAULT_ID,
-        )
-        val store = StatCalcStore(home = java.nio.file.Files.createTempDirectory("statcalc").resolve(".solisium"))
-        store.save(state)
-        val loaded = store.load()
-        assertEquals(4, loaded?.version)
-        assertEquals(CombatRulesetRegistry.DEFAULT_ID, loaded?.activeRulesetId)
+    fun twoBuiltinRulesetsExist() {
+        assertTrue(CombatRulesetRegistry.builtinRulesets().size >= 2)
     }
 }

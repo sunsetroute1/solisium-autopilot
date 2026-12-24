@@ -1,5 +1,6 @@
 package com.solisium.desktop.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -69,12 +70,13 @@ fun StatCalcScreen(model: AppModel) {
     val ruleset = remember(state.activeRulesetId, state.customRulesets) {
         CombatAnalysisEngine.ruleset(state)
     }
-    val breakdown = remember(build, thresholds, perPoint, build.sheetStats, build.equipment, build.passives, build.buffs) {
-        StatAggregationEngine.aggregate(build, thresholds, perPoint)
+    val breakdown = remember(build, thresholds, perPoint, ruleset, build.sheetStats, build.equipment, build.passives, build.buffs) {
+        CombatAnalysisEngine.aggregate(build, ruleset, thresholds, perPoint)
     }
-    val compareBreakdown = remember(compareBuild, thresholds, perPoint) {
-        StatAggregationEngine.aggregate(compareBuild, thresholds, perPoint)
+    val compareBreakdown = remember(compareBuild, thresholds, perPoint, ruleset) {
+        CombatAnalysisEngine.aggregate(compareBuild, ruleset, thresholds, perPoint)
     }
+    var selectedProbability by remember { mutableStateOf<ProbabilityResult?>(null) }
 
     Column(Modifier.fillMaxSize()) {
         PageHeader(
@@ -128,7 +130,8 @@ fun StatCalcScreen(model: AppModel) {
                     item { PvpContextBanner(state.combat) }
                     item { PvpContextControls(model, state, opponent) }
                     item { CombatControls(model, state.combat) }
-                    item { CombatResults(breakdown, opponent, state.combat, ruleset) }
+                    item { CombatResults(breakdown, opponent, state.combat, ruleset) { selectedProbability = it } }
+                    item { ProbabilityDetailCard(selectedProbability) }
                     item { AllTypeCombatSummary(breakdown, opponent, state.combat, ruleset) }
                     item {
                         StatCalcDiminishingPanel(
@@ -163,18 +166,19 @@ fun StatCalcScreen(model: AppModel) {
                     }
                 }
                 StatCalcTab.DamageSimulator -> {
-                    item { StatCalcDamageSimulatorPanel(breakdown, state.combat, ruleset) }
+                    item { StatCalcDamageSimulatorPanel(state, breakdown, opponent, state.combat, ruleset, model) }
                     item { StatCalcDataExchangePanel(state, build, breakdown) }
                 }
                 StatCalcTab.PvpMatchups -> {
                     item { PvpContextBanner(state.combat) }
-                    item { StatCalcPvpMatchupsPanel(build, breakdown, opponent, state.combat, ruleset) }
+                    item { StatCalcPvpMatchupsPanel(build, breakdown, opponent, state.combat, ruleset) { selectedProbability = it } }
+                    item { ProbabilityDetailCard(selectedProbability) }
                 }
                 StatCalcTab.BuildOptimizer -> {
-                    item { StatCalcBuildOptimizerPanel(breakdown, opponent, state.combat, ruleset) }
+                    item { StatCalcBuildOptimizerPanel(breakdown, opponent, state.combat, ruleset, perPoint) }
                 }
                 StatCalcTab.CombatHistory -> {
-                    item { StatCalcCombatHistoryPanel(state, model) }
+                    item { StatCalcCombatHistoryPanel(state) }
                 }
                 StatCalcTab.PatchRuleset -> {
                     item { StatCalcPatchRulesetPanel(state, model) }
@@ -371,6 +375,7 @@ private fun CombatResults(
     opponent: OpponentProfile,
     combat: CombatInputs,
     ruleset: com.solisium.core.statcalc.CombatRulesetSnapshot,
+    onSelect: (ProbabilityResult) -> Unit,
 ) {
     val results = remember(breakdown, opponent, combat, ruleset) {
         CombatProbabilityEngine.evaluate(breakdown, opponent, combat, ruleset)
@@ -383,7 +388,7 @@ private fun CombatResults(
                 "Calculated PvP probabilities"
             },
         )
-        results.forEach { row -> ProbabilityRow(row) }
+        results.forEach { row -> ProbabilityRow(row) { onSelect(row) } }
     }
 }
 
@@ -424,10 +429,10 @@ private fun AllTypeCombatSummary(
 }
 
 @Composable
-private fun ProbabilityRow(row: ProbabilityResult) {
+private fun ProbabilityRow(row: ProbabilityResult, onClick: () -> Unit = {}) {
     val formula = StatCalcFormulaConfig.formulas.find { it.id == row.formulaId }
     Row(
-        Modifier.fillMaxWidth().padding(vertical = Spacing.xs),
+        Modifier.fillMaxWidth().padding(vertical = Spacing.xs).clickable(onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {

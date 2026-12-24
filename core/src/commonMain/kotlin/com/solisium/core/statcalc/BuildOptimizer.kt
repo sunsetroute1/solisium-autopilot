@@ -1,53 +1,136 @@
 package com.solisium.core.statcalc
 
-/** Incremental stat exchanges — no overall combat score. */
+/** Incremental rating exchanges per spec — no overall combat score. */
 object BuildOptimizer {
-    fun suggestAttributeIncrements(
+    fun suggestSpecExchanges(
         breakdown: Map<String, StatBreakdown>,
         opponent: OpponentProfile,
         inputs: CombatInputs,
         ruleset: CombatRulesetSnapshot,
-        increments: List<Int>,
-    ): List<StatExchangeSuggestion> {
+        perPoint: List<PerPointBonus>,
+        amount: Int = 100,
+    ): List<RatingExchangeResult> {
         if (inputs.opponentContext == PvpOpponentContext.Unknown) {
             return listOf(
-                StatExchangeSuggestion(
-                    attribute = AttributeId.Strength,
-                    increment = 0,
-                    meleeHitDelta = 0.0,
-                    meleeCritDelta = 0.0,
-                    note = "Defender unknown — optimizer needs Known defender or Scenario simulation.",
+                RatingExchangeResult(
+                    exchangeId = "needs-defender",
+                    label = "Defender required",
+                    hitChanceBefore = 0.0,
+                    hitChanceAfter = 0.0,
+                    critChanceBefore = 0.0,
+                    critChanceAfter = 0.0,
+                    heavyChanceBefore = 0.0,
+                    heavyChanceAfter = 0.0,
+                    note = "Unknown defender — exchanges need Known defender or Scenario simulation.",
+                    estimated = false,
                 ),
             )
         }
+        val type = inputs.damageType
+        val hitOff = BuildAggregator.statValue(breakdown, typed(type, "HitChance")) ?: return emptyList()
+        val critOff = BuildAggregator.statValue(breakdown, typed(type, "CriticalHitChance")) ?: return emptyList()
+        val heavyOff = BuildAggregator.statValue(breakdown, typed(type, "HeavyAttackChance")) ?: return emptyList()
+        val eva = opponentDefense(opponent, type, "Evasion")
+        var end = opponentDefense(opponent, type, "Endurance")
+        val hae = opponentDefense(opponent, type, "HeavyAttackEvasion")
         val hitCap = CombatFormulas.capsFor(inputs.mode, CombatFormulas.PairKind.Hit, ruleset)
         val critCap = CombatFormulas.capsFor(inputs.mode, CombatFormulas.PairKind.Crit, ruleset)
-        val hitOff = BuildAggregator.statValue(breakdown, "meleeHitChance") ?: return emptyList()
-        val critOff = BuildAggregator.statValue(breakdown, "meleeCriticalHitChance") ?: return emptyList()
-        val eva = opponent.stats["meleeEvasion"] ?: return emptyList()
-        val end = opponent.stats["meleeEndurance"] ?: return emptyList()
-        return increments.flatMap { step ->
-            AttributeId.entries.map { attr ->
-                val bonus = perPointBonusFor(attr)
-                val ratingBump = bonus * step
-                val hitDelta = CombatFormulas.hitChance(hitOff + ratingBump, eva, hitCap) -
-                    CombatFormulas.hitChance(hitOff, eva, hitCap)
-                val critDelta = CombatFormulas.critChance(critOff + ratingBump, end, critCap) -
-                    CombatFormulas.critChance(critOff, end, critCap)
-                StatExchangeSuggestion(
-                    attribute = attr,
-                    increment = step,
-                    meleeHitDelta = hitDelta,
-                    meleeCritDelta = critDelta,
-                    note = "Δ if +$step ${attr.name} adds ~$ratingBump melee hit/crit rating (estimated mapping).",
-                )
-            }
+        val heavyCap = CombatFormulas.capsFor(inputs.mode, CombatFormulas.PairKind.Heavy, ruleset)
+        val k = ruleset.hitCurveK
+
+        fun chances(hit: Double, crit: Double, heavy: Double, endurance: Double = end) = Triple(
+            CombatFormulas.hitChance(hit, eva, hitCap, k),
+            CombatFormulas.critChance(crit, endurance, critCap, k),
+            CombatFormulas.heavyAttackChance(heavy, hae, heavyCap, k),
+        )
+
+        val before = chances(hitOff, critOff, heavyOff)
+        val results = mutableListOf<RatingExchangeResult>()
+
+        fun add(id: String, label: String, after: Triple<Double, Double, Double>, note: String, estimated: Boolean) {
+            results += RatingExchangeResult(
+                exchangeId = id,
+                label = label,
+                hitChanceBefore = before.first,
+                hitChanceAfter = after.first,
+                critChanceBefore = before.second,
+                critChanceAfter = after.second,
+                heavyChanceBefore = before.third,
+                heavyChanceAfter = after.third,
+                note = note,
+                estimated = estimated,
+            )
         }
+
+        add(
+            "crit-for-hit",
+            "${amount} Crit → ${amount} Hit",
+            chances(hitOff + amount, critOff - amount, heavyOff),
+            "Reallocate ${amount} critical hit rating to hit rating (same opponent).",
+            false,
+        )
+        add(
+            "hit-for-heavy",
+            "${amount} Hit → ${amount} Heavy Attack",
+            chances(hitOff - amount, critOff, heavyOff + amount),
+            "Reallocate ${amount} hit rating to heavy attack rating.",
+            false,
+        )
+        val endAfter = end + amount
+        add(
+            "offense-for-endurance",
+            "${amount} offensive rating → ${amount} Endurance (defender)",
+            chances(hitOff - amount, critOff, heavyOff, endAfter),
+            "Attacker loses ${amount} hit rating; defender gains ${amount} ${type.name.lowercase()} endurance.",
+            false,
+        )
+
+        val hitFromDex = perPointRating(perPoint, AttributeId.Dexterity, typed(type, "HitChance"), amount)
+        val hitFromStr = perPointRating(perPoint, AttributeId.Strength, typed(type, "HitChance"), amount)
+        val critFromDex = perPointRating(perPoint, AttributeId.Dexterity, typed(type, "CriticalHitChance"), amount)
+        val critFromStr = perPointRating(perPoint, AttributeId.Strength, typed(type, "CriticalHitChance"), amount)
+        val dexStrEstimated = hitFromDex == null || hitFromStr == null || critFromDex == null || critFromStr == null
+        add(
+            "dex-for-str",
+            "${amount} Dexterity → ${amount} Strength (per-point table)",
+            chances(
+                hitOff - (hitFromDex ?: 0.0) + (hitFromStr ?: 0.0),
+                critOff - (critFromDex ?: 0.0) + (critFromStr ?: 0.0),
+                heavyOff,
+            ),
+            if (dexStrEstimated) {
+                "Uses configurable per-point table; missing rows — treat mapping as estimated."
+            } else {
+                "Uses saved per-point bonuses for Dexterity and Strength."
+            },
+            dexStrEstimated,
+        )
+
+        return results
     }
 
-    private fun perPointBonusFor(attribute: AttributeId): Double = when (attribute) {
-        AttributeId.Strength, AttributeId.Dexterity -> 2.0
-        AttributeId.Perception -> 1.5
-        else -> 1.0
+    private fun perPointRating(perPoint: List<PerPointBonus>, attr: AttributeId, statId: String, amount: Int): Double? {
+        val row = perPoint.find { it.attribute == attr && it.statId == statId } ?: return null
+        return row.perPoint * amount
+    }
+
+    private fun typed(type: DamageType, suffix: String): String = when (type) {
+        DamageType.Melee -> "melee$suffix"
+        DamageType.Ranged -> "ranged$suffix"
+        DamageType.Magic -> "magic$suffix"
+    }
+
+    private fun opponentDefense(opponent: OpponentProfile, type: DamageType, kind: String): Double {
+        val prefix = when (type) {
+            DamageType.Melee -> "melee"
+            DamageType.Ranged -> "ranged"
+            DamageType.Magic -> "magic"
+        }
+        val key = when (kind) {
+            "Evasion" -> "${prefix}Evasion"
+            "Endurance" -> "${prefix}Endurance"
+            else -> "${prefix}HeavyAttackEvasion"
+        }
+        return opponent.stats[key] ?: 0.0
     }
 }

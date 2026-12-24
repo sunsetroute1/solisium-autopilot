@@ -779,6 +779,25 @@ class AppModel(private val scope: CoroutineScope) {
         updateStatCalc { it.copy(activeRulesetId = rulesetId) }
     }
 
+    fun addEmptyDamageSkill() {
+        updateStatCalc { state ->
+            val skill = com.solisium.core.statcalc.DamageSkillDefinition(
+                id = "skill-${System.currentTimeMillis()}",
+                name = "Custom skill",
+                weapon = com.solisium.core.statcalc.WeaponFamily.Greatsword.label,
+                baseDamage = 0.0,
+                coefficient = 1.0,
+                hitCount = 1,
+                damageType = state.combat.damageType,
+                critEligible = true,
+                heavyEligible = true,
+                confidence = com.solisium.core.statcalc.FormulaStatus.Estimated,
+                notes = "User-configured experimental parameters.",
+            )
+            state.copy(damageSkills = state.damageSkills + skill)
+        }
+    }
+
     fun recordCombatHistorySnapshot() {
         val state = statCalcState
         val build = state.builds.find { it.id == state.activeBuildId } ?: return

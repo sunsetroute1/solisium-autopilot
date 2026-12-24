@@ -211,7 +211,23 @@ data class CombatRulesetSnapshot(
     val arenaCritCap: GapCap,
     val arenaHeavyCap: GapCap,
     val arenaCcCap: GapCap,
+    val hitCurveK: Double = 1000.0,
+    val ccCurveK: Double = 250.0,
+    val sdbDenominator: Double = 1000.0,
+    val sdrDenominator: Double = 700.0,
+    val defenseMitigationK: Double = 2500.0,
 )
+
+enum class WeaponFamily(val label: String) {
+    Greatsword("Greatsword"),
+    Spear("Spear"),
+    Gauntlets("Gauntlets"),
+    Daggers("Daggers"),
+    Crossbow("Crossbow"),
+    Longbow("Longbow"),
+    Staff("Staff"),
+    Wand("Wand"),
+}
 
 data class PvpMatchupResult(
     val attackerBuildId: String,
@@ -241,31 +257,43 @@ data class DamageSkillDefinition(
 data class DamageSimulationLine(
     val skillId: String,
     val skillName: String,
-    val expectedDamagePerCast: Double,
+    val expectedDamagePerCast: Double?,
     val confidence: FormulaStatus,
     val steps: List<String>,
+    val rawInputsOnly: Boolean = false,
 )
 
 data class DamageSimulationResult(
     val rulesetId: String,
     val lines: List<DamageSimulationLine>,
-    val totalExpectedPerRotation: Double,
+    val totalExpectedPerRotation: Double?,
     val analysisKind: AnalysisKind = AnalysisKind.DamageSimulation,
+    val defenderRequired: Boolean = false,
 )
 
-data class StatExchangeSuggestion(
-    val attribute: AttributeId,
-    val increment: Int,
-    val meleeHitDelta: Double,
-    val meleeCritDelta: Double,
+data class RatingExchangeResult(
+    val exchangeId: String,
+    val label: String,
+    val hitChanceBefore: Double,
+    val hitChanceAfter: Double,
+    val critChanceBefore: Double,
+    val critChanceAfter: Double,
+    val heavyChanceBefore: Double,
+    val heavyChanceAfter: Double,
     val note: String,
+    val estimated: Boolean,
     val analysisKind: AnalysisKind = AnalysisKind.OptimizationSuggestion,
 )
 
 data class RulesetDiffRow(
     val field: String,
-    val leftValue: String,
-    val rightValue: String,
+    val previousFormula: String,
+    val newFormula: String,
+    val previousOutput: String,
+    val newOutput: String,
+    val difference: String,
+    val source: String,
+    val verificationStatus: String,
 )
 
 data class CombatHistoryEntry(
@@ -374,4 +402,6 @@ data class StatCalcSavedState(
     /** User-registered rulesets only; built-ins ship in code and are never overwritten. */
     val customRulesets: List<CombatRulesetSnapshot> = emptyList(),
     val combatHistory: List<CombatHistoryEntry> = emptyList(),
+    /** User-configured experimental damage skills (no official base values). */
+    val damageSkills: List<DamageSkillDefinition> = emptyList(),
 )

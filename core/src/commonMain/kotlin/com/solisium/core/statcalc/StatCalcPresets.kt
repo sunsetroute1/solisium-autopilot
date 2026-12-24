@@ -60,6 +60,7 @@ object StatCalcPresets {
             activeRulesetId = CombatRulesetRegistry.DEFAULT_ID,
             customRulesets = emptyList(),
             combatHistory = emptyList(),
+            damageSkills = emptyList(),
         )
     }
 
