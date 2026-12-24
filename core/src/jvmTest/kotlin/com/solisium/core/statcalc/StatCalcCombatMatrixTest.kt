@@ -31,9 +31,9 @@ class StatCalcCombatMatrixTest {
 
     @Test
     fun hitCapPositiveBoundary() {
-        val uncapped = CombatFormulas.hitChance(10_000.0, 0.0, null)
-        val capped = CombatFormulas.hitChance(4500.0, 0.0, owHitCap)
-        assertEquals(uncapped, capped, 1e-9)
+        val uncapped = CombatFormulas.hitChance(0.0, 5000.0, null)
+        val capped = CombatFormulas.hitChance(0.0, 5000.0, owHitCap)
+        assertTrue(capped > uncapped)
     }
 
     @Test
@@ -66,9 +66,14 @@ class StatCalcCombatMatrixTest {
 
     @Test
     fun critCapBoundaries() {
+        val uncapped = CombatFormulas.critChance(6000.0, 0.0, null)
         val capped = CombatFormulas.critChance(6000.0, 0.0, owCritCap)
-        val atCap = CombatFormulas.critChance(4500.0, 0.0, owCritCap)
-        assertEquals(capped, atCap, 1e-9)
+        assertTrue(uncapped > capped)
+        assertEquals(
+            CombatFormulas.critChance(4500.0, 0.0, owCritCap),
+            capped,
+            1e-9,
+        )
     }
 
     @Test
@@ -120,10 +125,12 @@ class StatCalcCombatMatrixTest {
     }
 
     @Test
-    fun collisionUsesSameCurveAsStunButSeparateEntry() {
-        val stun = CombatFormulas.ccLandChance(800.0, 400.0, baseCc, owCcCap)
-        val collision = CombatFormulas.ccLandChance(800.0, 400.0, baseCc, owCcCap)
-        assertEquals(stun, collision, 1e-9)
+    fun collisionLandChanceDiffersWhenChanceResistPairDiffers() {
+        val resistDominantStun = CombatFormulas.ccLandChance(400.0, 900.0, baseCc, owCcCap)
+        val chanceDominantCollision = CombatFormulas.ccLandChance(1100.0, 300.0, baseCc, owCcCap)
+        assertTrue(resistDominantStun < baseCc)
+        assertTrue(chanceDominantCollision > baseCc)
+        assertTrue(resistDominantStun != chanceDominantCollision)
     }
 
     @Test
@@ -137,8 +144,49 @@ class StatCalcCombatMatrixTest {
     }
 
     @Test
-    fun wilsonIntervalContainsObserved() {
-        val (low, high) = PvpEmpiricalValidation.wilsonInterval(38, 100)
-        assertTrue(low <= 0.38 && high >= 0.38)
+    fun compareHitWilsonIntervalUsesHitsOverAttempts() {
+        val observation = PvpObservationSession(
+            id = "o",
+            buildId = "b",
+            label = "test",
+            damageType = DamageType.Melee,
+            attempts = 100,
+            hits = 38,
+            criticalHits = 0,
+            heavyAttacks = 0,
+            glancingHits = 0,
+            durationSec = 60.0,
+            damageValues = emptyList(),
+            skillUsageNotes = "",
+            notes = "",
+        )
+        val hitRow = PvpEmpiricalValidation.compare(emptyList(), observation)
+            .first { it.metric == "Hit chance" }
+        assertEquals(0.38, hitRow.observed!!, 1e-9)
+        assertTrue(hitRow.observedCiLow!! <= 0.38 && hitRow.observedCiHigh!! >= 0.38)
+    }
+
+    @Test
+    fun compareCritWilsonIntervalUsesCriticalHitsNotAllHits() {
+        val observation = PvpObservationSession(
+            id = "o",
+            buildId = "b",
+            label = "test",
+            damageType = DamageType.Melee,
+            attempts = 100,
+            hits = 40,
+            criticalHits = 10,
+            heavyAttacks = 0,
+            glancingHits = 0,
+            durationSec = 60.0,
+            damageValues = emptyList(),
+            skillUsageNotes = "",
+            notes = "",
+        )
+        val critRow = PvpEmpiricalValidation.compare(emptyList(), observation)
+            .first { it.metric.startsWith("Critical") }
+        val (wrongLow, wrongHigh) = PvpEmpiricalValidation.wilsonInterval(40, 40)
+        assertTrue(critRow.observedCiHigh!! < wrongHigh - 1e-6)
+        assertTrue(critRow.observedCiLow!! <= 0.25 && critRow.observedCiHigh!! >= 0.25)
     }
 }

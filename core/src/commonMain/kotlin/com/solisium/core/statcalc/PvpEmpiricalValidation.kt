@@ -24,13 +24,17 @@ object PvpEmpiricalValidation {
         val defenseNote =
             "Observed rates do not infer an opponent's defensive statistics; small samples are indicative only."
 
+        val critSuccesses = observation.criticalHits.coerceIn(0, hits)
+        val heavySuccesses = observation.heavyAttacks.coerceIn(0, hits)
+        val glancingSuccesses = observation.glancingHits.coerceIn(0, hits)
+
         return listOf(
-            row("Hit chance", hitPredicted, hitObserved, attempts, attempts, sufficientAttempts, defenseNote),
+            row("Hit chance", hitPredicted, hitObserved, hits, attempts, sufficientAttempts, defenseNote),
             row(
                 "Critical hit (of hits)",
                 critPredicted,
                 critObserved,
-                hits,
+                critSuccesses,
                 hits,
                 sufficientHits,
                 "Per successful hit. $defenseNote",
@@ -39,7 +43,7 @@ object PvpEmpiricalValidation {
                 "Heavy attack (of hits)",
                 heavyPredicted,
                 heavyObserved,
-                hits,
+                heavySuccesses,
                 hits,
                 sufficientHits,
                 "Per successful hit. $defenseNote",
@@ -47,8 +51,8 @@ object PvpEmpiricalValidation {
             row(
                 "Glancing (of hits)",
                 null,
-                if (hits > 0) observation.glancingHits.toDouble() / hits else null,
-                hits,
+                if (hits > 0) glancingSuccesses.toDouble() / hits else null,
+                glancingSuccesses,
                 hits,
                 sufficientHits,
                 "No separate glancing prediction without Endurance context. $defenseNote",
