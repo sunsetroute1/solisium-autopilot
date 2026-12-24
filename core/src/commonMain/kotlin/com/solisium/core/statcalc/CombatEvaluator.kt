@@ -122,6 +122,7 @@ object CombatEvaluator {
     fun rawAttackerRatings(
         breakdown: Map<String, StatBreakdown>,
         inputs: CombatInputs,
+        ruleset: CombatRulesetSnapshot = CombatRulesetRegistry.defaultRuleset(),
     ): List<ProbabilityResult> {
         val type = inputs.damageType
         val notes = listOf(
@@ -140,6 +141,10 @@ object CombatEvaluator {
                 hypothetical = false,
                 formulaId = formulaId,
                 notes = notes,
+                analysisKind = AnalysisKind.RawCharacterStatistics,
+                rulesetId = ruleset.id,
+                confidence = FormulaStatus.Confirmed,
+                computationSteps = listOf("Sheet/equipment total only (defender unknown)."),
             )
         }
         return listOf(
@@ -153,56 +158,62 @@ object CombatEvaluator {
         breakdown: Map<String, StatBreakdown>,
         opponent: OpponentProfile,
         inputs: CombatInputs,
+        ruleset: CombatRulesetSnapshot = CombatRulesetRegistry.defaultRuleset(),
     ): List<ProbabilityResult> {
         if (inputs.opponentContext == PvpOpponentContext.Unknown) {
-            return rawAttackerRatings(breakdown, inputs)
+            return rawAttackerRatings(breakdown, inputs, ruleset)
         }
         val hypothetical = inputs.opponentContext == PvpOpponentContext.ScenarioSimulation ||
             opponent.profileKind == OpponentProfileKind.IllustrativeScenario
         val results = mutableListOf<ProbabilityResult>()
         val hitOff = effectiveOffense(breakdown, inputs, "hit")
         val evaDef = effectiveDefense(opponent, inputs, "evasion")
-        val hitCap = CombatFormulas.capsFor(inputs.mode, CombatFormulas.PairKind.Hit)
+        val hitCap = CombatFormulas.capsFor(inputs.mode, CombatFormulas.PairKind.Hit, ruleset)
         results += probability(
             "hit", "${labelType(inputs.damageType)} Hit", hitOff, evaDef,
             if (hitOff.value != null && evaDef.value != null) {
                 CombatFormulas.hitChance(hitOff.value, evaDef.value, hitCap)
             } else null,
             "hit-vs-evasion",
+            ruleset = ruleset,
         )
 
         val critOff = effectiveOffense(breakdown, inputs, "crit")
         val endDef = effectiveDefense(opponent, inputs, "endurance")
-        val critCap = CombatFormulas.capsFor(inputs.mode, CombatFormulas.PairKind.Crit)
+        val critCap = CombatFormulas.capsFor(inputs.mode, CombatFormulas.PairKind.Crit, ruleset)
         results += probability(
             "crit", "${labelType(inputs.damageType)} Critical Hit", critOff, endDef,
             if (critOff.value != null && endDef.value != null) {
                 CombatFormulas.critChance(critOff.value, endDef.value, critCap)
             } else null,
             "crit-vs-endurance",
+            ruleset = ruleset,
         )
         results += probability(
             "glance", "${labelType(inputs.damageType)} Glancing (estimated)", endDef, critOff,
             if (critOff.value != null && endDef.value != null) {
                 CombatFormulas.glanceChance(endDef.value, critOff.value, critCap)
             } else null,
-            "glancing", forceEstimated = true,
+            "glancing",
+            forceEstimated = true,
+            ruleset = ruleset,
         )
 
         val heavyOff = effectiveOffense(breakdown, inputs, "heavy")
         val haeDef = effectiveDefense(opponent, inputs, "hae")
-        val heavyCap = CombatFormulas.capsFor(inputs.mode, CombatFormulas.PairKind.Heavy)
+        val heavyCap = CombatFormulas.capsFor(inputs.mode, CombatFormulas.PairKind.Heavy, ruleset)
         results += probability(
             "heavy", "${labelType(inputs.damageType)} Heavy Attack", heavyOff, haeDef,
             if (heavyOff.value != null && haeDef.value != null) {
                 CombatFormulas.heavyAttackChance(heavyOff.value, haeDef.value, heavyCap)
             } else null,
             "heavy-vs-hae",
+            ruleset = ruleset,
         )
 
         val stunChance = BuildAggregator.statValue(breakdown, "stunChance")
         val stunDef = effectiveDefense(opponent, inputs, "stunResist")
-        val ccCap = CombatFormulas.capsFor(inputs.mode, CombatFormulas.PairKind.Cc)
+        val ccCap = CombatFormulas.capsFor(inputs.mode, CombatFormulas.PairKind.Cc, ruleset)
         results += probability(
             "stun", "Stun land chance",
             EffectiveStat(stunChance, false, emptyList()), stunDef,
@@ -210,6 +221,7 @@ object CombatEvaluator {
                 CombatFormulas.ccLandChance(stunChance, stunDef.value, inputs.skillBaseCcChance, ccCap)
             } else null,
             "stun-vs-resist",
+            ruleset = ruleset,
         )
 
         val collisionChance = BuildAggregator.statValue(breakdown, "collisionChance")
@@ -221,19 +233,28 @@ object CombatEvaluator {
                 CombatFormulas.ccLandChance(collisionChance, collisionDef.value, inputs.skillBaseCcChance, ccCap)
             } else null,
             "collision-vs-resist",
+            ruleset = ruleset,
         )
 
-        return results.map { it.copy(hypothetical = hypothetical || it.hypothetical) }
+        return results.map {
+            val kind = if (hypothetical) AnalysisKind.HypotheticalSimulation else AnalysisKind.CalculatedCombatProbability
+            it.copy(
+                hypothetical = hypothetical || it.hypothetical,
+                analysisKind = kind,
+                rulesetId = ruleset.id,
+            )
+        }
     }
 
     fun allTypeCombat(
         breakdown: Map<String, StatBreakdown>,
         opponent: OpponentProfile,
         inputs: CombatInputs,
+        ruleset: CombatRulesetSnapshot = CombatRulesetRegistry.defaultRuleset(),
     ): Map<DamageType, List<ProbabilityResult>> = mapOf(
-        DamageType.Melee to evaluateCombat(breakdown, opponent, inputs.copy(damageType = DamageType.Melee)),
-        DamageType.Ranged to evaluateCombat(breakdown, opponent, inputs.copy(damageType = DamageType.Ranged)),
-        DamageType.Magic to evaluateCombat(breakdown, opponent, inputs.copy(damageType = DamageType.Magic)),
+        DamageType.Melee to evaluateCombat(breakdown, opponent, inputs.copy(damageType = DamageType.Melee), ruleset),
+        DamageType.Ranged to evaluateCombat(breakdown, opponent, inputs.copy(damageType = DamageType.Ranged), ruleset),
+        DamageType.Magic to evaluateCombat(breakdown, opponent, inputs.copy(damageType = DamageType.Magic), ruleset),
     )
 
     private fun probability(
@@ -244,8 +265,10 @@ object CombatEvaluator {
         chance: Double?,
         formulaId: String,
         forceEstimated: Boolean = false,
+        ruleset: CombatRulesetSnapshot = CombatRulesetRegistry.defaultRuleset(),
     ): ProbabilityResult {
         val unknown = offense.value == null || defense.value == null || chance == null
+        val formula = StatCalcFormulaConfig.formulas.find { it.id == formulaId }
         return ProbabilityResult(
             id = id,
             label = label,
@@ -257,6 +280,14 @@ object CombatEvaluator {
             hypothetical = false,
             formulaId = formulaId,
             notes = offense.notes + defense.notes,
+            rulesetId = ruleset.id,
+            confidence = formula?.status ?: FormulaStatus.Unknown,
+            computationSteps = listOf(
+                "offense=${offense.value}",
+                "defense=${defense.value}",
+                "ruleset=${ruleset.id}",
+                "formula=$formulaId",
+            ),
         )
     }
 

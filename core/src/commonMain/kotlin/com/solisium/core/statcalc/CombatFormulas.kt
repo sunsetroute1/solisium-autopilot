@@ -90,9 +90,14 @@ object CombatFormulas {
 
     enum class PairKind { Hit, Crit, Heavy, Cc }
 
-    fun capsFor(mode: CombatMode, pair: PairKind): GapCap? {
+    fun capsFor(
+        mode: CombatMode,
+        pair: PairKind,
+        ruleset: CombatRulesetSnapshot? = null,
+    ): GapCap? {
         if (mode == CombatMode.Pve) return null
-        val caps = StatCalcFormulaConfig.pvpGapCaps(mode)
+        val rs = ruleset ?: CombatRulesetRegistry.defaultRuleset()
+        val caps = CombatRulesetRegistry.pvpCaps(rs, mode)
         return when (pair) {
             PairKind.Hit -> caps.hit
             PairKind.Crit -> caps.crit

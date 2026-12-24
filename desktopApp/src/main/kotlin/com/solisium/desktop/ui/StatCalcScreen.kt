@@ -28,6 +28,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.solisium.core.statcalc.AttributeId
 import com.solisium.core.statcalc.BuildAggregator
+import com.solisium.core.statcalc.CombatAnalysisEngine
+import com.solisium.core.statcalc.CombatRulesetRegistry
+import com.solisium.core.statcalc.StatAggregationEngine
 import com.solisium.core.statcalc.BuildComparer
 import com.solisium.core.statcalc.CharacterBuild
 import com.solisium.core.statcalc.CombatEvaluator
@@ -63,17 +66,21 @@ fun StatCalcScreen(model: AppModel) {
     val opponent = state.opponents.find { it.id == state.activeOpponentId } ?: state.opponents.first()
     val thresholds = state.thresholds
     val perPoint = state.perPoint
+    val ruleset = remember(state.activeRulesetId, state.customRulesets) {
+        CombatAnalysisEngine.ruleset(state)
+    }
     val breakdown = remember(build, thresholds, perPoint, build.sheetStats, build.equipment, build.passives, build.buffs) {
-        BuildAggregator.aggregateBuild(build, thresholds, perPoint)
+        StatAggregationEngine.aggregate(build, thresholds, perPoint)
     }
     val compareBreakdown = remember(compareBuild, thresholds, perPoint) {
-        BuildAggregator.aggregateBuild(compareBuild, thresholds, perPoint)
+        StatAggregationEngine.aggregate(compareBuild, thresholds, perPoint)
     }
 
     Column(Modifier.fillMaxSize()) {
         PageHeader(
             title = "Combat calculator",
-            subtitle = "Global/NA · Update 4.25 · ${StatCalcFormulaConfig.FORMULA_CONFIG_VERSION} — community and estimated formulas are labeled, not stated as official fact.",
+            subtitle = "Global/NA · ${ruleset.gameVersion} · ruleset ${ruleset.id} (${ruleset.status.label}) · " +
+                "${StatCalcFormulaConfig.FORMULA_CONFIG_VERSION} — community and estimated formulas are labeled.",
             trailing = {
                 ActionButton("Reset defaults", { model.resetStatCalcDefaults() })
             },
@@ -94,6 +101,7 @@ fun StatCalcScreen(model: AppModel) {
                     )
                 }
             }
+            StatCalcRulesetBanner(ruleset)
             Spacer(Modifier.height(Spacing.lg))
         }
         LazyColumn(
@@ -120,8 +128,8 @@ fun StatCalcScreen(model: AppModel) {
                     item { PvpContextBanner(state.combat) }
                     item { PvpContextControls(model, state, opponent) }
                     item { CombatControls(model, state.combat) }
-                    item { CombatResults(breakdown, opponent, state.combat) }
-                    item { AllTypeCombatSummary(breakdown, opponent, state.combat) }
+                    item { CombatResults(breakdown, opponent, state.combat, ruleset) }
+                    item { AllTypeCombatSummary(breakdown, opponent, state.combat, ruleset) }
                     item {
                         StatCalcDiminishingPanel(
                             breakdown = breakdown,
@@ -133,7 +141,7 @@ fun StatCalcScreen(model: AppModel) {
                             },
                         )
                     }
-                    item { StatCalcPvpObservationPanel(model, state, breakdown, opponent, state.combat) }
+                    item { StatCalcPvpObservationPanel(model, state, breakdown, opponent, state.combat, ruleset) }
                 }
                 StatCalcTab.OpponentProfiles -> {
                     item { OpponentEditor(model, state, opponent) }
@@ -150,8 +158,26 @@ fun StatCalcScreen(model: AppModel) {
                             opponent = opponent,
                             inputs = state.combat,
                             state = state,
+                            ruleset = ruleset,
                         )
                     }
+                }
+                StatCalcTab.DamageSimulator -> {
+                    item { StatCalcDamageSimulatorPanel(breakdown, state.combat, ruleset) }
+                    item { StatCalcDataExchangePanel(state, build, breakdown) }
+                }
+                StatCalcTab.PvpMatchups -> {
+                    item { PvpContextBanner(state.combat) }
+                    item { StatCalcPvpMatchupsPanel(build, breakdown, opponent, state.combat, ruleset) }
+                }
+                StatCalcTab.BuildOptimizer -> {
+                    item { StatCalcBuildOptimizerPanel(breakdown, opponent, state.combat, ruleset) }
+                }
+                StatCalcTab.CombatHistory -> {
+                    item { StatCalcCombatHistoryPanel(state, model) }
+                }
+                StatCalcTab.PatchRuleset -> {
+                    item { StatCalcPatchRulesetPanel(state, model) }
                 }
                 StatCalcTab.Formulas -> {
                     items(StatCalcFormulaConfig.formulas) { formula ->
@@ -344,9 +370,10 @@ private fun CombatResults(
     breakdown: Map<String, com.solisium.core.statcalc.StatBreakdown>,
     opponent: OpponentProfile,
     combat: CombatInputs,
+    ruleset: com.solisium.core.statcalc.CombatRulesetSnapshot,
 ) {
-    val results = remember(breakdown, opponent, combat) {
-        CombatProbabilityEngine.evaluate(breakdown, opponent, combat)
+    val results = remember(breakdown, opponent, combat, ruleset) {
+        CombatProbabilityEngine.evaluate(breakdown, opponent, combat, ruleset)
     }
     Card(Modifier.fillMaxWidth()) {
         SectionLabel(
@@ -365,9 +392,10 @@ private fun AllTypeCombatSummary(
     breakdown: Map<String, com.solisium.core.statcalc.StatBreakdown>,
     opponent: OpponentProfile,
     combat: CombatInputs,
+    ruleset: com.solisium.core.statcalc.CombatRulesetSnapshot,
 ) {
-    val all = remember(breakdown, opponent, combat) {
-        CombatEvaluator.allTypeCombat(breakdown, opponent, combat)
+    val all = remember(breakdown, opponent, combat, ruleset) {
+        CombatEvaluator.allTypeCombat(breakdown, opponent, combat, ruleset)
     }
     Card(Modifier.fillMaxWidth()) {
         SectionLabel("Hit / crit / heavy by damage type")
@@ -541,9 +569,10 @@ private fun ComparePanel(
     opponent: OpponentProfile,
     inputs: CombatInputs,
     state: StatCalcSavedState,
+    ruleset: com.solisium.core.statcalc.CombatRulesetSnapshot,
 ) {
-    val comparison = remember(left, right, leftBreak, rightBreak, opponent, inputs, state.dummySessions) {
-        BuildComparer.compareBuilds(left, right, leftBreak, rightBreak, opponent, inputs, state.dummySessions)
+    val comparison = remember(left, right, leftBreak, rightBreak, opponent, inputs, state.dummySessions, ruleset) {
+        BuildComparer.compareBuilds(left, right, leftBreak, rightBreak, opponent, inputs, state.dummySessions, ruleset)
     }
     Card(Modifier.fillMaxWidth()) {
         SectionLabel("Implications")
@@ -612,9 +641,11 @@ private fun FormulaCard(formula: com.solisium.core.statcalc.FormulaRecord) {
 
 private fun modeLabel(mode: CombatMode): String = when (mode) {
     CombatMode.Pve -> "PvE"
-    CombatMode.OpenWorld -> "Open world PvP"
-    CombatMode.Battlegrounds -> "Battlegrounds"
+    CombatMode.OpenWorld -> "General PvP"
+    CombatMode.Battlegrounds -> "Battleground"
     CombatMode.Arena -> "Arena"
+    CombatMode.GuildVsGuild -> "Guild vs Guild (est.)"
+    CombatMode.Siege -> "Siege (est.)"
 }
 
 private fun pct(value: Double?): String =

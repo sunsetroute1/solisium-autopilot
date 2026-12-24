@@ -45,6 +45,7 @@ import com.solisium.core.statcalc.StatBreakdown
 import com.solisium.core.statcalc.StatCalcValidate
 import com.solisium.core.statcalc.CombatInputs
 import com.solisium.core.statcalc.CombatProbabilityEngine
+import com.solisium.core.statcalc.CombatRulesetSnapshot
 import com.solisium.core.statcalc.DamageType
 import com.solisium.core.statcalc.DummyTestSession
 import com.solisium.core.statcalc.DummyTesting
@@ -808,6 +809,7 @@ fun StatCalcPvpObservationPanel(
     breakdown: Map<String, StatBreakdown>,
     opponent: OpponentProfile,
     combat: CombatInputs,
+    ruleset: CombatRulesetSnapshot,
 ) {
     var label by remember { mutableStateOf("Manual meter entry") }
     var attempts by remember { mutableStateOf(100.0) }
@@ -818,8 +820,8 @@ fun StatCalcPvpObservationPanel(
     var duration by remember { mutableStateOf(120.0) }
     var damageCsv by remember { mutableStateOf("") }
     var skillNotes by remember { mutableStateOf("") }
-    val predicted = remember(breakdown, opponent, combat) {
-        CombatProbabilityEngine.evaluate(breakdown, opponent, combat)
+    val predicted = remember(breakdown, opponent, combat, ruleset) {
+        CombatProbabilityEngine.evaluate(breakdown, opponent, combat, ruleset)
     }
     Card(Modifier.fillMaxWidth()) {
         SectionLabel("Empirical PvP validation (manual entry)")

@@ -7,6 +7,8 @@ object StatCalcFormulaConfig {
     data class PvpCaps(val hit: GapCap, val crit: GapCap, val heavy: GapCap, val cc: GapCap)
 
     fun pvpGapCaps(mode: CombatMode): PvpCaps = when (mode) {
+        CombatMode.GuildVsGuild, CombatMode.Siege ->
+            pvpGapCaps(CombatMode.OpenWorld)
         CombatMode.OpenWorld -> PvpCaps(
             GapCap(4500.0, -3000.0), GapCap(4500.0, -3000.0), GapCap(4500.0, -3000.0), GapCap(1800.0, -1200.0),
         )

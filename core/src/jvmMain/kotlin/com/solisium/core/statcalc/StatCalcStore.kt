@@ -62,6 +62,21 @@ class StatCalcStore(
             if (i < state.pvpObservations.lastIndex) append(",")
             append("\n")
         }
+        append("  ],\n")
+        append("  \"activeRulesetId\": ").append(q(state.activeRulesetId)).append(",\n")
+        append("  \"customRulesets\": [\n")
+        state.customRulesets.forEachIndexed { i, r ->
+            append(encodeRuleset(r, "    "))
+            if (i < state.customRulesets.lastIndex) append(",")
+            append("\n")
+        }
+        append("  ],\n")
+        append("  \"combatHistory\": [\n")
+        state.combatHistory.forEachIndexed { i, h ->
+            append(encodeHistory(h, "    "))
+            if (i < state.combatHistory.lastIndex) append(",")
+            append("\n")
+        }
         append("  ]\n")
         append("}\n")
     }
@@ -75,8 +90,10 @@ class StatCalcStore(
         val perPointRows = root.arr("perPoint")
         val dummyRows = root.arr("dummySessions")
         val pvpRows = root.arr("pvpObservations")
+        val rulesetRows = root.arr("customRulesets")
+        val historyRows = root.arr("combatHistory")
         return StatCalcSavedState(
-            version = version.coerceAtLeast(3),
+            version = version.coerceAtLeast(4),
             builds = builds.ifEmpty { StatCalcPresets.defaultBuilds() },
             opponents = opponents.ifEmpty { StatCalcPresets.defaultOpponents() },
             activeBuildId = root.str("activeBuildId") ?: builds.first().id,
@@ -95,6 +112,9 @@ class StatCalcStore(
             },
             dummySessions = dummyRows.mapNotNull { decodeDummySession(it as? JsonValue.Obj) },
             pvpObservations = pvpRows.mapNotNull { decodePvpObservation(it as? JsonValue.Obj) },
+            activeRulesetId = root.str("activeRulesetId") ?: CombatRulesetRegistry.DEFAULT_ID,
+            customRulesets = rulesetRows.mapNotNull { decodeRuleset(it as? JsonValue.Obj) },
+            combatHistory = historyRows.mapNotNull { decodeHistory(it as? JsonValue.Obj) },
         )
     }
 
@@ -186,6 +206,8 @@ class StatCalcStore(
             "pve" -> CombatMode.Pve
             "battlegrounds" -> CombatMode.Battlegrounds
             "arena" -> CombatMode.Arena
+            "guildVsGuild" -> CombatMode.GuildVsGuild
+            "siege" -> CombatMode.Siege
             else -> CombatMode.OpenWorld
         },
         damageType = when (obj.str("damageType")) {
@@ -571,6 +593,101 @@ class StatCalcStore(
         CombatMode.OpenWorld -> "openWorld"
         CombatMode.Battlegrounds -> "battlegrounds"
         CombatMode.Arena -> "arena"
+        CombatMode.GuildVsGuild -> "guildVsGuild"
+        CombatMode.Siege -> "siege"
+    }
+
+    private fun encodeGapCap(cap: GapCap): String =
+        "{\"max\":${cap.max},\"min\":${cap.min}}"
+
+    private fun decodeGapCap(obj: JsonValue.Obj?): GapCap? {
+        if (obj == null) return null
+        val max = obj.double("max") ?: return null
+        val min = obj.double("min") ?: return null
+        return GapCap(max, min)
+    }
+
+    private fun encodeRuleset(r: CombatRulesetSnapshot, indent: String): String = buildString {
+        append(indent).append("{\n")
+        append(indent).append("  \"id\": ").append(q(r.id)).append(",\n")
+        append(indent).append("  \"gameVersion\": ").append(q(r.gameVersion)).append(",\n")
+        append(indent).append("  \"region\": ").append(q(r.region)).append(",\n")
+        append(indent).append("  \"effectiveDate\": ").append(q(r.effectiveDate)).append(",\n")
+        append(indent).append("  \"patchId\": ").append(q(r.patchId)).append(",\n")
+        append(indent).append("  \"status\": ").append(q(r.status.label)).append(",\n")
+        append(indent).append("  \"formulaConfigVersion\": ").append(q(r.formulaConfigVersion)).append(",\n")
+        append(indent).append("  \"notes\": ").append(q(r.notes)).append(",\n")
+        append(indent).append("  \"openWorldHitCap\": ").append(encodeGapCap(r.openWorldHitCap)).append(",\n")
+        append(indent).append("  \"openWorldCritCap\": ").append(encodeGapCap(r.openWorldCritCap)).append(",\n")
+        append(indent).append("  \"openWorldHeavyCap\": ").append(encodeGapCap(r.openWorldHeavyCap)).append(",\n")
+        append(indent).append("  \"openWorldCcCap\": ").append(encodeGapCap(r.openWorldCcCap)).append(",\n")
+        append(indent).append("  \"battlegroundsHitCap\": ").append(encodeGapCap(r.battlegroundsHitCap)).append(",\n")
+        append(indent).append("  \"battlegroundsCritCap\": ").append(encodeGapCap(r.battlegroundsCritCap)).append(",\n")
+        append(indent).append("  \"battlegroundsHeavyCap\": ").append(encodeGapCap(r.battlegroundsHeavyCap)).append(",\n")
+        append(indent).append("  \"battlegroundsCcCap\": ").append(encodeGapCap(r.battlegroundsCcCap)).append(",\n")
+        append(indent).append("  \"arenaHitCap\": ").append(encodeGapCap(r.arenaHitCap)).append(",\n")
+        append(indent).append("  \"arenaCritCap\": ").append(encodeGapCap(r.arenaCritCap)).append(",\n")
+        append(indent).append("  \"arenaHeavyCap\": ").append(encodeGapCap(r.arenaHeavyCap)).append(",\n")
+        append(indent).append("  \"arenaCcCap\": ").append(encodeGapCap(r.arenaCcCap)).append("\n")
+        append(indent).append("}")
+    }
+
+    private fun decodeRuleset(obj: JsonValue.Obj?): CombatRulesetSnapshot? {
+        if (obj == null) return null
+        val id = obj.str("id") ?: return null
+        fun cap(field: String, fallback: GapCap): GapCap =
+            decodeGapCap(obj.obj(field)) ?: fallback
+        val def = CombatRulesetRegistry.defaultRuleset()
+        return CombatRulesetSnapshot(
+            id = id,
+            gameVersion = obj.str("gameVersion") ?: def.gameVersion,
+            region = obj.str("region") ?: def.region,
+            effectiveDate = obj.str("effectiveDate") ?: def.effectiveDate,
+            patchId = obj.str("patchId") ?: def.patchId,
+            status = RulesetStatus.entries.find { it.label == obj.str("status") } ?: RulesetStatus.ResearchPending,
+            formulaConfigVersion = obj.str("formulaConfigVersion") ?: def.formulaConfigVersion,
+            notes = obj.str("notes") ?: "",
+            openWorldHitCap = cap("openWorldHitCap", def.openWorldHitCap),
+            openWorldCritCap = cap("openWorldCritCap", def.openWorldCritCap),
+            openWorldHeavyCap = cap("openWorldHeavyCap", def.openWorldHeavyCap),
+            openWorldCcCap = cap("openWorldCcCap", def.openWorldCcCap),
+            battlegroundsHitCap = cap("battlegroundsHitCap", def.battlegroundsHitCap),
+            battlegroundsCritCap = cap("battlegroundsCritCap", def.battlegroundsCritCap),
+            battlegroundsHeavyCap = cap("battlegroundsHeavyCap", def.battlegroundsHeavyCap),
+            battlegroundsCcCap = cap("battlegroundsCcCap", def.battlegroundsCcCap),
+            arenaHitCap = cap("arenaHitCap", def.arenaHitCap),
+            arenaCritCap = cap("arenaCritCap", def.arenaCritCap),
+            arenaHeavyCap = cap("arenaHeavyCap", def.arenaHeavyCap),
+            arenaCcCap = cap("arenaCcCap", def.arenaCcCap),
+        )
+    }
+
+    private fun encodeHistory(h: CombatHistoryEntry, indent: String): String = buildString {
+        append(indent).append("{\n")
+        append(indent).append("  \"id\": ").append(q(h.id)).append(",\n")
+        append(indent).append("  \"recordedAt\": ").append(q(h.recordedAt)).append(",\n")
+        append(indent).append("  \"label\": ").append(q(h.label)).append(",\n")
+        append(indent).append("  \"buildId\": ").append(q(h.buildId)).append(",\n")
+        append(indent).append("  \"opponentId\": ").append(h.opponentId?.let { q(it) } ?: "null").append(",\n")
+        append(indent).append("  \"rulesetId\": ").append(q(h.rulesetId)).append(",\n")
+        append(indent).append("  \"inputsSummary\": ").append(q(h.inputsSummary)).append(",\n")
+        append(indent).append("  \"note\": ").append(q(h.note)).append("\n")
+        append(indent).append("}")
+    }
+
+    private fun decodeHistory(obj: JsonValue.Obj?): CombatHistoryEntry? {
+        if (obj == null) return null
+        val id = obj.str("id") ?: return null
+        return CombatHistoryEntry(
+            id = id,
+            recordedAt = obj.str("recordedAt") ?: "",
+            label = obj.str("label") ?: "",
+            buildId = obj.str("buildId") ?: "",
+            opponentId = obj.str("opponentId"),
+            rulesetId = obj.str("rulesetId") ?: CombatRulesetRegistry.DEFAULT_ID,
+            inputsSummary = obj.str("inputsSummary") ?: "",
+            note = obj.str("note") ?: "",
+        )
     }
 
     private fun damageSlug(type: DamageType): String = type.name.lowercase()

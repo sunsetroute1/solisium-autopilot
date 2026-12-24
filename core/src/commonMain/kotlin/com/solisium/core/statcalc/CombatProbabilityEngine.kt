@@ -28,10 +28,12 @@ object CombatProbabilityEngine {
         breakdown: Map<String, StatBreakdown>,
         opponent: OpponentProfile,
         inputs: CombatInputs,
-    ): List<ProbabilityResult> = CombatEvaluator.evaluateCombat(breakdown, opponent, inputs)
+        ruleset: CombatRulesetSnapshot = CombatRulesetRegistry.defaultRuleset(),
+    ): List<ProbabilityResult> = CombatEvaluator.evaluateCombat(breakdown, opponent, inputs, ruleset)
 
     fun rawAttackerRatings(
         breakdown: Map<String, StatBreakdown>,
         inputs: CombatInputs,
-    ): List<ProbabilityResult> = CombatEvaluator.rawAttackerRatings(breakdown, inputs)
+        ruleset: CombatRulesetSnapshot = CombatRulesetRegistry.defaultRuleset(),
+    ): List<ProbabilityResult> = CombatEvaluator.rawAttackerRatings(breakdown, inputs, ruleset)
 }

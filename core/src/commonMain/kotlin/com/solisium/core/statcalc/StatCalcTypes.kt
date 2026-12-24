@@ -4,7 +4,35 @@ enum class FormulaConfidence { Confirmed, Community, Assumption, Unknown }
 
 enum class FormulaStatus { Confirmed, Community, Estimated, Unknown }
 
-enum class CombatMode { Pve, OpenWorld, Battlegrounds, Arena }
+enum class CombatMode {
+    Pve,
+    /** General open-world PvP */
+    OpenWorld,
+    Battlegrounds,
+    Arena,
+    /** Caps mirror Open World until independently verified (research-pending). */
+    GuildVsGuild,
+    /** Caps mirror Open World until independently verified (research-pending). */
+    Siege,
+}
+
+/** What a combat-analysis output represents — never mix kinds in one display row. */
+enum class AnalysisKind {
+    RawCharacterStatistics,
+    CalculatedCombatProbability,
+    DummyTestResult,
+    PvpObservation,
+    HypotheticalSimulation,
+    DamageSimulation,
+    OptimizationSuggestion,
+}
+
+enum class RulesetStatus(val label: String) {
+    ResearchPending("research-pending"),
+    CommunityVerified("community-verified"),
+    OfficialVerified("official-verified"),
+    Archived("archived"),
+}
 
 /** How defender stats are supplied for PvP probability (never mix with dummy testing). */
 enum class PvpOpponentContext {
@@ -155,6 +183,100 @@ data class ProbabilityResult(
     val hypothetical: Boolean = false,
     val formulaId: String,
     val notes: List<String>,
+    val analysisKind: AnalysisKind = AnalysisKind.CalculatedCombatProbability,
+    val rulesetId: String? = null,
+    val confidence: FormulaStatus = FormulaStatus.Unknown,
+    val computationSteps: List<String> = emptyList(),
+)
+
+/** Immutable ruleset snapshot — registered append-only in persistence. */
+data class CombatRulesetSnapshot(
+    val id: String,
+    val gameVersion: String,
+    val region: String,
+    val effectiveDate: String,
+    val patchId: String,
+    val status: RulesetStatus,
+    val formulaConfigVersion: String,
+    val notes: String,
+    val openWorldHitCap: GapCap,
+    val openWorldCritCap: GapCap,
+    val openWorldHeavyCap: GapCap,
+    val openWorldCcCap: GapCap,
+    val battlegroundsHitCap: GapCap,
+    val battlegroundsCritCap: GapCap,
+    val battlegroundsHeavyCap: GapCap,
+    val battlegroundsCcCap: GapCap,
+    val arenaHitCap: GapCap,
+    val arenaCritCap: GapCap,
+    val arenaHeavyCap: GapCap,
+    val arenaCcCap: GapCap,
+)
+
+data class PvpMatchupResult(
+    val attackerBuildId: String,
+    val defenderProfileId: String?,
+    val context: PvpOpponentContext,
+    val mode: CombatMode,
+    val damageType: DamageType,
+    val rulesetId: String,
+    val probabilities: List<ProbabilityResult>,
+    val attackerOnly: Boolean,
+)
+
+data class DamageSkillDefinition(
+    val id: String,
+    val name: String,
+    val weapon: String,
+    val baseDamage: Double,
+    val coefficient: Double,
+    val hitCount: Int,
+    val damageType: DamageType,
+    val critEligible: Boolean,
+    val heavyEligible: Boolean,
+    val confidence: FormulaStatus,
+    val notes: String,
+)
+
+data class DamageSimulationLine(
+    val skillId: String,
+    val skillName: String,
+    val expectedDamagePerCast: Double,
+    val confidence: FormulaStatus,
+    val steps: List<String>,
+)
+
+data class DamageSimulationResult(
+    val rulesetId: String,
+    val lines: List<DamageSimulationLine>,
+    val totalExpectedPerRotation: Double,
+    val analysisKind: AnalysisKind = AnalysisKind.DamageSimulation,
+)
+
+data class StatExchangeSuggestion(
+    val attribute: AttributeId,
+    val increment: Int,
+    val meleeHitDelta: Double,
+    val meleeCritDelta: Double,
+    val note: String,
+    val analysisKind: AnalysisKind = AnalysisKind.OptimizationSuggestion,
+)
+
+data class RulesetDiffRow(
+    val field: String,
+    val leftValue: String,
+    val rightValue: String,
+)
+
+data class CombatHistoryEntry(
+    val id: String,
+    val recordedAt: String,
+    val label: String,
+    val buildId: String,
+    val opponentId: String?,
+    val rulesetId: String,
+    val inputsSummary: String,
+    val note: String,
 )
 
 data class DummyTestSession(
@@ -248,4 +370,8 @@ data class StatCalcSavedState(
     val perPoint: List<PerPointBonus>,
     val dummySessions: List<DummyTestSession> = emptyList(),
     val pvpObservations: List<PvpObservationSession> = emptyList(),
+    val activeRulesetId: String = "global-na-2026-12",
+    /** User-registered rulesets only; built-ins ship in code and are never overwritten. */
+    val customRulesets: List<CombatRulesetSnapshot> = emptyList(),
+    val combatHistory: List<CombatHistoryEntry> = emptyList(),
 )

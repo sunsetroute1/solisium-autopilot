@@ -775,6 +775,26 @@ class AppModel(private val scope: CoroutineScope) {
         updateStatCalc { it.copy(pvpObservations = it.pvpObservations + session) }
     }
 
+    fun setActiveRuleset(rulesetId: String) {
+        updateStatCalc { it.copy(activeRulesetId = rulesetId) }
+    }
+
+    fun recordCombatHistorySnapshot() {
+        val state = statCalcState
+        val build = state.builds.find { it.id == state.activeBuildId } ?: return
+        val entry = com.solisium.core.statcalc.CombatHistoryEntry(
+            id = "hist-${System.currentTimeMillis()}",
+            recordedAt = java.time.Instant.now().toString(),
+            label = build.name,
+            buildId = build.id,
+            opponentId = state.activeOpponentId,
+            rulesetId = state.activeRulesetId,
+            inputsSummary = "${state.combat.mode.name} / ${state.combat.damageType.name} / ${state.combat.opponentContext.name}",
+            note = "Manual snapshot from combat calculator.",
+        )
+        updateStatCalc { it.copy(combatHistory = it.combatHistory + entry) }
+    }
+
     fun saveOpponentProfileAs(name: String) {
         val trimmed = name.trim()
         updateStatCalc { state ->

@@ -46,7 +46,7 @@ object StatCalcPresets {
         val builds = defaultBuilds()
         val opponents = defaultOpponents()
         return StatCalcSavedState(
-            version = 3,
+            version = 4,
             builds = builds,
             opponents = opponents,
             activeBuildId = builds.first().id,
@@ -57,6 +57,9 @@ object StatCalcPresets {
             perPoint = StatCalcFormulaConfig.defaultPerPoint,
             dummySessions = emptyList(),
             pvpObservations = emptyList(),
+            activeRulesetId = CombatRulesetRegistry.DEFAULT_ID,
+            customRulesets = emptyList(),
+            combatHistory = emptyList(),
         )
     }
 

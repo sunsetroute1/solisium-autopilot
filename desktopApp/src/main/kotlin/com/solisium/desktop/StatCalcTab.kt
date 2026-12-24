@@ -1,11 +1,16 @@
 package com.solisium.desktop
 
 enum class StatCalcTab(val label: String) {
-    CharacterStats("Character statistics"),
-    Equipment("Equipment breakdown"),
-    DummyTesting("Dummy testing"),
-    PvpProbability("PvP probability"),
+    CharacterStats("Character overview"),
+    Equipment("Equipment & attributes"),
+    DummyTesting("Dummy analyzer"),
+    PvpProbability("Combat probability"),
     OpponentProfiles("Opponent profiles"),
+    DamageSimulator("Damage simulator"),
+    PvpMatchups("PvP matchups"),
+    BuildOptimizer("Build optimizer"),
     BuildComparison("Build comparison"),
-    Formulas("Formula documentation"),
+    CombatHistory("Combat history"),
+    Formulas("Formula reference"),
+    PatchRuleset("Patch & ruleset"),
 }

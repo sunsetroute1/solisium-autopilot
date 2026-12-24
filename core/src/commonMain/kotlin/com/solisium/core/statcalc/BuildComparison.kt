@@ -40,6 +40,7 @@ object BuildComparer {
         opponent: OpponentProfile,
         inputs: CombatInputs,
         dummySessions: List<DummyTestSession> = emptyList(),
+        ruleset: CombatRulesetSnapshot = CombatRulesetRegistry.defaultRuleset(),
     ): BuildComparison {
         val attributes = AttributeId.entries.map { id ->
             val l = left.attributes[id] ?: 0
@@ -56,14 +57,14 @@ object BuildComparer {
         val equipmentSourceDeltas = equipmentContributionDeltas(leftBreak, rightBreak)
 
         val leftCombat = if (inputs.opponentContext == PvpOpponentContext.Unknown) {
-            CombatEvaluator.rawAttackerRatings(leftBreak, inputs)
+            CombatEvaluator.rawAttackerRatings(leftBreak, inputs, ruleset)
         } else {
-            CombatEvaluator.evaluateCombat(leftBreak, opponent, inputs)
+            CombatEvaluator.evaluateCombat(leftBreak, opponent, inputs, ruleset)
         }
         val rightCombat = if (inputs.opponentContext == PvpOpponentContext.Unknown) {
-            CombatEvaluator.rawAttackerRatings(rightBreak, inputs)
+            CombatEvaluator.rawAttackerRatings(rightBreak, inputs, ruleset)
         } else {
-            CombatEvaluator.evaluateCombat(rightBreak, opponent, inputs)
+            CombatEvaluator.evaluateCombat(rightBreak, opponent, inputs, ruleset)
         }
         val implications = explainImplications(left, right, leftBreak, rightBreak, leftCombat, rightCombat)
         val survivability = survivabilityNotes(leftBreak, rightBreak)
