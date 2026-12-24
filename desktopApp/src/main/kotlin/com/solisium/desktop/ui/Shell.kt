@@ -45,6 +45,7 @@ fun AppShell(model: AppModel) {
                 Screen.Events -> EventsScreen(model)
                 Screen.Character -> CharacterScreen(model)
                 Screen.Combat -> CombatScreen(model)
+                Screen.StatCalc -> StatCalcScreen(model)
                 Screen.Wall -> TalkingWallScreen(model)
                 Screen.Data -> DataScreen(model)
             }

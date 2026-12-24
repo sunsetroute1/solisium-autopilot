@@ -85,6 +85,7 @@ private fun OverviewBody(model: AppModel, overview: Overview) {
             ActionButton("Talking Wall", { model.go(com.solisium.desktop.Screen.Wall) })
             ActionButton("My character", { model.go(com.solisium.desktop.Screen.Character) })
             ActionButton("Combat logs", { model.go(com.solisium.desktop.Screen.Combat) })
+            ActionButton("Stat calculator", { model.go(com.solisium.desktop.Screen.StatCalc) })
             ActionButton("Import more", { model.go(com.solisium.desktop.Screen.Data) })
         }
         Spacer(Modifier.height(Spacing.lg))

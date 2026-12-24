@@ -1,0 +1,134 @@
+package com.solisium.core.statcalc
+
+object CombatFormulas {
+    const val CURVE_K = 1000.0
+    const val CC_CURVE_K = 250.0
+    const val ATTRIBUTE_CAP = 130
+
+    fun clamp(value: Double, min: Double, max: Double): Double =
+        minOf(max, maxOf(min, value))
+
+    fun clampGap(gap: Double, cap: GapCap?): Double {
+        if (cap == null) return gap
+        return clamp(gap, cap.min, cap.max)
+    }
+
+    fun curveAdvantage(advantage: Double, k: Double = CURVE_K): Double {
+        if (advantage <= 0) return 0.0
+        return advantage / (advantage + k)
+    }
+
+    fun evasionChance(evasion: Double, hit: Double, cap: GapCap? = null): Double {
+        val gap = clampGap(hit - evasion, cap)
+        if (gap >= 0) return 0.0
+        return curveAdvantage(-gap)
+    }
+
+    fun hitChance(hit: Double, evasion: Double, cap: GapCap? = null): Double =
+        1.0 - evasionChance(evasion, hit, cap)
+
+    fun critChance(crit: Double, endurance: Double, cap: GapCap? = null): Double {
+        val gap = clampGap(crit - endurance, cap)
+        if (gap <= 0) return 0.0
+        return curveAdvantage(gap)
+    }
+
+    fun glanceChance(endurance: Double, crit: Double, cap: GapCap? = null): Double {
+        val gap = clampGap(crit - endurance, cap)
+        if (gap >= 0) return 0.0
+        return curveAdvantage(-gap)
+    }
+
+    fun heavyAttackChance(heavy: Double, heavyEvasion: Double, cap: GapCap? = null): Double {
+        val gap = clampGap(heavy - heavyEvasion, cap)
+        if (gap <= 0) return 0.0
+        return curveAdvantage(gap)
+    }
+
+    fun ccLandChance(
+        chance: Double,
+        resistance: Double,
+        baseChance: Double,
+        cap: GapCap? = null,
+    ): Double {
+        val base = clamp(baseChance, 0.0, 1.0)
+        val gap = clampGap(chance - resistance, cap)
+        if (gap == 0.0) return base
+        if (gap < 0) {
+            val x = -gap
+            return base * (CC_CURVE_K / (CC_CURVE_K + x))
+        }
+        return 1.0 - (1.0 - base) * (CC_CURVE_K / (CC_CURVE_K + gap))
+    }
+
+    fun skillDamageBoostPct(sdb: Double): Double {
+        if (sdb <= 0) return 0.0
+        return sdb / (sdb + 1000)
+    }
+
+    fun skillDamageResistPct(sdr: Double): Double {
+        if (sdr <= 0) return 0.0
+        return sdr / (sdr + 700)
+    }
+
+    fun cooldownReduction(cooldownSpeedPct: Double): Double {
+        val speed = maxOf(0.0, cooldownSpeedPct) / 100.0
+        return 1.0 - 1.0 / (1.0 + speed)
+    }
+
+    fun defenseMitigation(defense: Double, k: Double = 2500.0): Double {
+        if (defense <= 0) return 0.0
+        return defense / (defense + k)
+    }
+
+    fun healingCritChance(crit: Double): Double {
+        if (crit <= 0) return 0.0
+        return crit / (crit + 6000)
+    }
+
+    fun expectedHeavyChance(hit: Double, heavy: Double): Double = hit * heavy
+
+    enum class PairKind { Hit, Crit, Heavy, Cc }
+
+    fun capsFor(mode: CombatMode, pair: PairKind): GapCap? {
+        if (mode == CombatMode.Pve) return null
+        val caps = StatCalcFormulaConfig.pvpGapCaps(mode)
+        return when (pair) {
+            PairKind.Hit -> caps.hit
+            PairKind.Crit -> caps.crit
+            PairKind.Heavy -> caps.heavy
+            PairKind.Cc -> caps.cc
+        }
+    }
+
+    enum class MarginalPair { Hit, Crit, Heavy, Evasion, Endurance, Hae }
+
+    fun marginalBenefitPer100(
+        offense: Double,
+        defense: Double,
+        pair: MarginalPair,
+        cap: GapCap?,
+    ): Double {
+        val before = pairChance(offense, defense, pair, cap)
+        val after = when (pair) {
+            MarginalPair.Evasion, MarginalPair.Endurance, MarginalPair.Hae ->
+                pairChance(offense, defense + 100, pair, cap)
+            else -> pairChance(offense + 100, defense, pair, cap)
+        }
+        return after - before
+    }
+
+    private fun pairChance(
+        offense: Double,
+        defense: Double,
+        pair: MarginalPair,
+        cap: GapCap?,
+    ): Double = when (pair) {
+        MarginalPair.Hit -> hitChance(offense, defense, cap)
+        MarginalPair.Crit -> critChance(offense, defense, cap)
+        MarginalPair.Heavy -> heavyAttackChance(offense, defense, cap)
+        MarginalPair.Evasion -> evasionChance(defense, offense, cap)
+        MarginalPair.Endurance -> 1.0 - critChance(offense, defense, cap)
+        MarginalPair.Hae -> 1.0 - heavyAttackChance(offense, defense, cap)
+    }
+}

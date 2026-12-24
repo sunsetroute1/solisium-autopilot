@@ -1,0 +1,144 @@
+package com.solisium.core.statcalc
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class StatCalcFormulasTest {
+    @Test
+    fun hitIsFullWhenHitAtLeastEvasion() {
+        assertEquals(1.0, CombatFormulas.hitChance(1800.0, 1032.0))
+        assertEquals(0.0, CombatFormulas.evasionChance(1032.0, 1800.0))
+    }
+
+    @Test
+    fun evasionUsesThousandCurve() {
+        assertEquals(900.0 / 1900.0, CombatFormulas.evasionChance(1900.0, 1000.0), 1e-9)
+        assertEquals(1.0 - 900.0 / 1900.0, CombatFormulas.hitChance(1000.0, 1900.0), 1e-9)
+    }
+
+    @Test
+    fun critVsEndurance() {
+        assertEquals(0.0, CombatFormulas.critChance(2000.0, 2500.0))
+        assertEquals(0.0, CombatFormulas.critChance(2500.0, 2500.0))
+        assertEquals(380.5 / 1380.5, CombatFormulas.critChance(2880.5, 2500.0), 1e-9)
+        assertEquals(500.0 / 1500.0, CombatFormulas.glanceChance(2500.0, 2000.0), 1e-9)
+    }
+
+    @Test
+    fun heavyAttackVsHae() {
+        assertEquals(0.0, CombatFormulas.heavyAttackChance(800.0, 800.0))
+        assertEquals(0.0, CombatFormulas.heavyAttackChance(700.0, 900.0))
+        assertEquals(0.5, CombatFormulas.heavyAttackChance(1000.0, 0.0), 1e-9)
+        assertEquals(400.0 / 1400.0, CombatFormulas.heavyAttackChance(800.0, 400.0), 1e-9)
+    }
+
+    @Test
+    fun ccLandChanceTables() {
+        assertEquals(0.35, CombatFormulas.ccLandChance(500.0, 750.0, 0.7), 1e-9)
+        assertEquals(0.7, CombatFormulas.ccLandChance(500.0, 500.0, 0.7), 1e-9)
+        assertEquals(0.9, CombatFormulas.ccLandChance(500.0, 0.0, 0.7), 1e-9)
+    }
+
+    @Test
+    fun supportFormulas() {
+        assertEquals(0.5, CombatFormulas.skillDamageBoostPct(1000.0), 1e-9)
+        assertEquals(0.5, CombatFormulas.skillDamageResistPct(700.0), 1e-9)
+        assertEquals(0.5, CombatFormulas.cooldownReduction(100.0), 1e-9)
+        assertEquals(0.5, CombatFormulas.defenseMitigation(2500.0), 1e-9)
+        assertEquals(0.5, CombatFormulas.healingCritChance(6000.0), 1e-9)
+        assertEquals(-1000.0, CombatFormulas.clampGap(-2500.0, GapCap(1500.0, -1000.0)))
+        assertTrue(CombatFormulas.marginalBenefitPer100(1000.0, 1800.0, CombatFormulas.MarginalPair.Hit, null) > 0)
+    }
+
+    @Test
+    fun attributes() {
+        assertEquals(130, AttributeCalculator.clampAttribute(140))
+        assertEquals(120, AttributeCalculator.nextThreshold(AttributeId.Dexterity, 110, StatCalcFormulaConfig.defaultThresholds)?.value)
+        assertEquals(10, AttributeCalculator.distanceToNext(AttributeId.Dexterity, 110, StatCalcFormulaConfig.defaultThresholds))
+        val bonuses = AttributeCalculator.thresholdBonuses(
+            mapOf(
+                AttributeId.Strength to 107,
+                AttributeId.Dexterity to 110,
+                AttributeId.Wisdom to 36,
+                AttributeId.Perception to 73,
+                AttributeId.Fortitude to 18,
+            ),
+            StatCalcFormulaConfig.defaultThresholds,
+        )
+        assertEquals(750.0 + 900.0 + 450.0 + 450.0 + 600.0, bonuses["maxHealth"])
+        assertEquals(4.0, bonuses["attackSpeedPct"])
+    }
+
+    @Test
+    fun predatorSheetAggregation() {
+        val build = StatCalcPresets.createPredatorBuild()
+        val breakdown = BuildAggregator.aggregateBuild(
+            build,
+            StatCalcFormulaConfig.defaultThresholds,
+            StatCalcFormulaConfig.defaultPerPoint,
+        )
+        assertEquals(2880.5, BuildAggregator.statValue(breakdown, "meleeCriticalHitChance"))
+        assertEquals(880.0, BuildAggregator.statValue(breakdown, "rangedHeavyAttackChance"))
+        assertEquals(565.0, BuildAggregator.statValue(breakdown, "rangedHeavyAttackEvasion"))
+        assertEquals("sheet", breakdown.getValue("meleeCriticalHitChance").contributions.first().source)
+        assertTrue(build.equipment.all { it.baseStats.isEmpty() })
+    }
+
+    @Test
+    fun combatEvaluation() {
+        val build = StatCalcPresets.createPredatorBuild()
+        val breakdown = BuildAggregator.aggregateBuild(
+            build,
+            StatCalcFormulaConfig.defaultThresholds,
+            StatCalcFormulaConfig.defaultPerPoint,
+        )
+        val opponent = StatCalcPresets.defaultOpponents().first { it.id == "high-endurance" }
+        val results = CombatEvaluator.evaluateCombat(
+            breakdown,
+            opponent,
+            CombatInputs(
+                mode = CombatMode.Pve,
+                damageType = DamageType.Melee,
+                facing = Facing.None,
+                includePvpStats = false,
+                includeBossStats = false,
+                includeDirectional = false,
+                skillBaseCcChance = 0.7,
+            ),
+        )
+        val crit = results.first { it.id == "crit" }
+        assertEquals(380.5 / 1380.5, crit.chance!!, 1e-9)
+    }
+
+    @Test
+    fun comparisonAndValidation() {
+        val left = StatCalcPresets.createPredatorBuild()
+        val right = StatCalcPresets.defaultBuilds()[1]
+        val leftBreak = BuildAggregator.aggregateBuild(
+            left, StatCalcFormulaConfig.defaultThresholds, StatCalcFormulaConfig.defaultPerPoint,
+        )
+        val rightBreak = BuildAggregator.aggregateBuild(
+            right, StatCalcFormulaConfig.defaultThresholds, StatCalcFormulaConfig.defaultPerPoint,
+        )
+        val comparison = BuildComparer.compareBuilds(
+            left, right, leftBreak, rightBreak,
+            StatCalcPresets.defaultOpponents()[4],
+            StatCalcPresets.defaultCombatInputs(),
+        )
+        assertTrue(comparison.implications.isNotEmpty())
+        assertTrue(
+            StatCalcValidate.validateAttributes(
+                mapOf(
+                    AttributeId.Strength to 107,
+                    AttributeId.Dexterity to 110,
+                    AttributeId.Wisdom to 36,
+                    AttributeId.Perception to 73,
+                    AttributeId.Fortitude to 18,
+                ),
+            ).isEmpty(),
+        )
+        assertEquals(null, StatCalcValidate.parseNumber(""))
+        assertEquals(12.5, StatCalcValidate.parseNumber("12.5"))
+    }
+}

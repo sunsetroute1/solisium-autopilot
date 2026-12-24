@@ -81,6 +81,9 @@ import com.solisium.core.query.GearWatermarkCalculator
 import com.solisium.core.query.GearWatermarkInferrer
 import com.solisium.core.source.GearInspectorStore
 import com.solisium.core.source.GearWatermarkStore
+import com.solisium.core.statcalc.StatCalcPresets
+import com.solisium.core.statcalc.StatCalcSavedState
+import com.solisium.core.statcalc.StatCalcStore
 import com.solisium.core.source.WarehouseTraitCatalog
 import com.solisium.core.secret.AesKey
 import com.solisium.core.secret.KeyCandidate
@@ -144,6 +147,7 @@ enum class Screen(val label: String, val blurb: String) {
     Wall("Wall", "Talking Wall true/false answers"),
     Character("Character", "Your loadout"),
     Combat("Combat", "Damage from official logs"),
+    StatCalc("Calculator", "T&L combat stat probabilities"),
     Data("Data", "Import and keys"),
 }
 
@@ -265,6 +269,13 @@ class AppModel(private val scope: CoroutineScope) {
     private val skillCoreDescriptions = SkillCoreDescriptionService()
     private val progressionStore = ProgressionStore()
     private val gearWatermarkStore = GearWatermarkStore()
+    private val statCalcStore = StatCalcStore()
+
+    var statCalcState by mutableStateOf(statCalcStore.load() ?: StatCalcPresets.freshState())
+        private set
+
+    var statCalcTab by mutableStateOf(StatCalcTab.Overview)
+        private set
     private var progressionCompleted = mutableSetOf<String>()
 
     var screen by mutableStateOf(Screen.Overview)
@@ -685,7 +696,23 @@ class AppModel(private val scope: CoroutineScope) {
                 loadSnapshots()
                 loadStoredKeys()
             }
+            Screen.StatCalc -> Unit
         }
+    }
+
+    fun selectStatCalcTab(tab: StatCalcTab) {
+        statCalcTab = tab
+    }
+
+    fun updateStatCalc(transform: (StatCalcSavedState) -> StatCalcSavedState) {
+        statCalcState = transform(statCalcState)
+        statCalcStore.save(statCalcState)
+    }
+
+    fun resetStatCalcDefaults() {
+        statCalcState = StatCalcPresets.freshState()
+        statCalcStore.save(statCalcState)
+        statCalcTab = StatCalcTab.Overview
     }
 
     // ---- Key finder -------------------------------------------------------------
