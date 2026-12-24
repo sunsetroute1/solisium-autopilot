@@ -46,13 +46,15 @@ object StatCalcPresets {
         val builds = defaultBuilds()
         val opponents = defaultOpponents()
         return StatCalcSavedState(
-            version = 1,
+            version = 2,
             builds = builds,
             opponents = opponents,
             activeBuildId = builds.first().id,
             compareBuildId = builds.getOrNull(1)?.id,
             activeOpponentId = opponents[4].id,
             combat = defaultCombatInputs(),
+            thresholds = StatCalcFormulaConfig.defaultThresholds,
+            perPoint = StatCalcFormulaConfig.defaultPerPoint,
         )
     }
 
@@ -76,7 +78,7 @@ object StatCalcPresets {
                 AttributeId.Fortitude to 18,
             ),
             sheetStats = sheet,
-            equipment = emptyEquipment(),
+            equipment = EquipmentCatalog.emptyEquipment(),
             passives = listOf(
                 ToggleEffect(
                     id = "dexterous-power",
@@ -188,7 +190,7 @@ object StatCalcPresets {
                 AttributeId.Fortitude to 50,
             ),
             sheetStats = sheet,
-            equipment = emptyEquipment(),
+            equipment = EquipmentCatalog.emptyEquipment(),
             passives = listOf(
                 ToggleEffect(
                     id = "perception-balance",
@@ -214,20 +216,12 @@ object StatCalcPresets {
         characterName = "Custom",
         attributes = AttributeId.entries.associateWith { 10 },
         sheetStats = SheetStatCatalog.emptySheetStats(),
-        equipment = emptyEquipment(),
+        equipment = EquipmentCatalog.emptyEquipment(),
         passives = emptyList(),
         buffs = emptyList(),
         applyAttributeContributions = true,
         notes = "Starts empty. Enter equipment, attributes, passives, and buffs.",
     )
-
-    private fun emptyEquipment(): List<EquipmentItem> =
-        listOf(
-            "mainHand", "offHand", "helmet", "chest", "gloves", "pants", "boots",
-            "necklace", "bracelet", "ring1", "ring2", "belt", "cloak",
-        ).map { slot ->
-            EquipmentItem(slot, "", enabled = true, emptyMap(), emptyMap(), emptyMap())
-        }
 
     private fun opponent(id: String, name: String, overrides: Map<String, Double>): OpponentProfile {
         val defaults = mapOf(

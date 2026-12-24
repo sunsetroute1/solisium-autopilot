@@ -57,9 +57,9 @@ fun StatCalcScreen(model: AppModel) {
     val build = state.builds.find { it.id == state.activeBuildId } ?: state.builds.first()
     val compareBuild = state.builds.find { it.id == state.compareBuildId } ?: state.builds.getOrNull(1) ?: build
     val opponent = state.opponents.find { it.id == state.activeOpponentId } ?: state.opponents.first()
-    val thresholds = StatCalcFormulaConfig.defaultThresholds
-    val perPoint = StatCalcFormulaConfig.defaultPerPoint
-    val breakdown = remember(build, thresholds, perPoint) {
+    val thresholds = state.thresholds
+    val perPoint = state.perPoint
+    val breakdown = remember(build, thresholds, perPoint, build.sheetStats, build.equipment, build.passives, build.buffs) {
         BuildAggregator.aggregateBuild(build, thresholds, perPoint)
     }
     val compareBreakdown = remember(compareBuild, thresholds, perPoint) {
@@ -98,16 +98,36 @@ fun StatCalcScreen(model: AppModel) {
         ) {
             when (model.statCalcTab) {
                 StatCalcTab.Overview -> {
-                    item { SheetOverview(build, breakdown, state.combat, opponent) }
-                    item { PassiveToggles(model, build) }
+                    item { StatCalcBuildIdentityCard(model, build) }
+                    item { StatCalcAttributeRow(model, build) }
+                    item { StatCalcQuickAnswers(build, breakdown, opponent, state.combat) }
+                    item { StatCalcSheetStatsEditor(model, build) }
+                    item { StatBreakdownList("rangedHeavyAttackChance", breakdown) }
+                    item { StatBreakdownList("rangedHeavyAttackEvasion", breakdown) }
+                    item { StatBreakdownList("meleeCriticalHitChance", breakdown) }
+                }
+                StatCalcTab.Equipment -> {
+                    item { StatCalcEquipmentPanel(model, build, breakdown) }
+                }
+                StatCalcTab.Attributes -> {
+                    item { StatCalcAttributesPanel(model, build, thresholds) }
                 }
                 StatCalcTab.Combat -> {
                     item { CombatControls(model, state.combat) }
                     item { CombatResults(breakdown, opponent, state.combat) }
                     item { AllTypeCombatSummary(breakdown, opponent, state.combat) }
                 }
+                StatCalcTab.Diminishing -> {
+                    item {
+                        StatCalcDiminishingPanel(
+                            breakdown = breakdown,
+                            offenseStart = BuildAggregator.statValue(breakdown, "meleeHitChance"),
+                            defenseStart = opponent.stats["meleeEvasion"],
+                        )
+                    }
+                }
                 StatCalcTab.Opponent -> {
-                    item { OpponentEditor(model, opponent) }
+                    item { OpponentEditor(model, state, opponent) }
                 }
                 StatCalcTab.Compare -> {
                     item { CompareSelectors(model, state) }
@@ -180,80 +200,42 @@ private fun Selector(
 }
 
 @Composable
-private fun SheetOverview(
+private fun StatCalcQuickAnswers(
     build: CharacterBuild,
     breakdown: Map<String, com.solisium.core.statcalc.StatBreakdown>,
-    combat: CombatInputs,
     opponent: OpponentProfile,
+    combat: CombatInputs,
 ) {
+    val meleeCrit = BuildAggregator.statValue(breakdown, "meleeCriticalHitChance") ?: 0.0
+    val critVs2500 = CombatFormulas.critChance(meleeCrit, 2500.0)
+    val hit = BuildAggregator.statValue(breakdown, "meleeHitChance") ?: 0.0
+    val eva = opponent.stats["meleeEvasion"] ?: 0.0
+    val hitNow = CombatFormulas.hitChance(hit, eva)
+    val hitPlus = CombatFormulas.hitChance(hit + 200, eva)
+    val preview = CombatEvaluator.evaluateCombat(breakdown, opponent, combat.copy(damageType = DamageType.Melee))
+    val heavy = preview.find { it.id == "heavy" }
     Card(Modifier.fillMaxWidth()) {
-        Text(build.characterName, style = MaterialTheme.typography.titleMedium, color = Palette.Text)
+        SectionLabel("Quick answers")
         Text(
-            "Sheet mode: totals are imported character-sheet values. Equipment is not invented.",
+            "Against 2,500 Melee Endurance, effective Melee Critical Hit chance is ${pct(critVs2500)} from sheet crit ${formatNum(meleeCrit)}.",
             style = MaterialTheme.typography.bodySmall,
-            color = Palette.TextFaint,
+            color = Palette.Text,
         )
-        Spacer(Modifier.height(Spacing.md))
-        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
-            AttributeId.entries.forEach { attr ->
-                val v = build.attributes[attr] ?: 0
-                StatTile(attr.name.lowercase().replaceFirstChar { it.titlecase() }, v.toString())
-            }
-        }
-        Spacer(Modifier.height(Spacing.md))
-        val preview = CombatEvaluator.evaluateCombat(breakdown, opponent, combat.copy(damageType = DamageType.Melee))
-        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
-            preview.filter { it.id in setOf("hit", "crit", "heavy") }.forEach { row ->
-                StatTile(
-                    row.label,
-                    formatChance(row),
-                    hint = if (row.estimated) "includes estimated stacking" else null,
-                    accent = if (row.estimated) Palette.Derived else Palette.Text,
-                )
-            }
-        }
-        Spacer(Modifier.height(Spacing.sm))
         Text(
-            "Melee crit vs ${opponent.name}: ${formatChance(preview.first { it.id == "crit" })}",
+            "+200 Melee Hit vs ${opponent.name}: ${pct(hitNow)} → ${pct(hitPlus)}. Heavy attack now: ${formatChance(heavy)}.",
             style = MaterialTheme.typography.bodySmall,
             color = Palette.TextMuted,
         )
     }
 }
 
-@Composable
-private fun PassiveToggles(model: AppModel, build: CharacterBuild) {
-    if (build.passives.isEmpty() && build.buffs.isEmpty()) return
-    Card(Modifier.fillMaxWidth()) {
-        SectionLabel("Optional passives / buffs")
-        build.passives.forEach { passive ->
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                ActionButton(
-                    if (passive.enabled) "On" else "Off",
-                    {
-                        model.updateStatCalc { st ->
-                            st.copy(builds = st.builds.map { b ->
-                                if (b.id != build.id) b
-                                else b.copy(passives = b.passives.map { p ->
-                                    if (p.id == passive.id) p.copy(enabled = !p.enabled) else p
-                                })
-                            })
-                        }
-                    },
-                    primary = passive.enabled,
-                )
-                Spacer(Modifier.width(Spacing.sm))
-                Column(Modifier.weight(1f)) {
-                    Text(passive.label, color = Palette.Text)
-                    if (passive.condition.isNotEmpty()) {
-                        Text(passive.condition, style = MaterialTheme.typography.bodySmall, color = Palette.TextFaint)
-                    }
-                }
-            }
-            Spacer(Modifier.height(Spacing.sm))
-        }
-    }
+private fun formatChance(row: ProbabilityResult?): String = when {
+    row == null || row.unknown || row.chance == null -> "Unknown"
+    else -> pct(row.chance!!)
 }
+
+private fun formatNum(value: Double): String =
+    if (value == value.toLong().toDouble()) value.toLong().toString() else "%.1f".format(value)
 
 @Composable
 private fun CombatControls(model: AppModel, combat: CombatInputs) {
@@ -280,7 +262,18 @@ private fun CombatControls(model: AppModel, combat: CombatInputs) {
             model.updateStatCalc { it.copy(combat = combat.copy(includeDirectional = !combat.includeDirectional)) }
         }
         Spacer(Modifier.height(Spacing.sm))
-        Text("Skill base CC chance: ${"%.0f".format(combat.skillBaseCcChance * 100)}%", color = Palette.TextMuted, style = MaterialTheme.typography.bodySmall)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Skill base CC chance", style = MaterialTheme.typography.bodySmall, color = Palette.TextMuted)
+            Spacer(Modifier.width(Spacing.sm))
+            StatCalcNumberField(
+                value = combat.skillBaseCcChance,
+                onValueChange = { v ->
+                    model.updateStatCalc {
+                        it.copy(combat = combat.copy(skillBaseCcChance = (v ?: 0.7).coerceIn(0.0, 1.0)))
+                    }
+                },
+            )
+        }
     }
 }
 
@@ -405,16 +398,25 @@ private fun FormulaStatusBadge(status: FormulaStatus) {
 }
 
 @Composable
-private fun OpponentEditor(model: AppModel, opponent: OpponentProfile) {
-  val keys = listOf(
-        "meleeEvasion", "rangedEvasion", "magicEvasion",
-        "meleeEndurance", "rangedEndurance", "magicEndurance",
-        "meleeHeavyAttackEvasion", "rangedHeavyAttackEvasion", "magicHeavyAttackEvasion",
-        "stunResistance", "collisionResistance",
-    )
+private fun OpponentEditor(model: AppModel, state: StatCalcSavedState, opponent: OpponentProfile) {
+    val keys = SheetStatCatalog.statDefs
+        .map { it.id }
+        .filter {
+            it.contains("Evasion") || it.contains("Endurance") || it.contains("Resistance") ||
+                it.contains("HeavyAttackEvasion")
+        }
     Card(Modifier.fillMaxWidth()) {
-        SectionLabel("Example opponent — ${opponent.name}")
+        Badge("Illustrative profiles", Palette.Unverified, caps = false)
+        Spacer(Modifier.height(Spacing.sm))
         Text(opponent.exampleNote, style = MaterialTheme.typography.bodySmall, color = Palette.TextFaint)
+        Spacer(Modifier.height(Spacing.sm))
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            state.opponents.forEach { profile ->
+                ActionButton(profile.name, {
+                    model.updateStatCalc { it.copy(activeOpponentId = profile.id) }
+                }, primary = profile.id == opponent.id)
+            }
+        }
         Spacer(Modifier.height(Spacing.md))
         keys.forEach { key ->
             OpponentStatField(model, opponent.id, key, opponent.stats[key])
@@ -523,14 +525,10 @@ private fun modeLabel(mode: CombatMode): String = when (mode) {
     CombatMode.Arena -> "Arena"
 }
 
-private fun formatChance(row: ProbabilityResult): String = when {
-    row.unknown -> "Unknown"
-    row.chance == null -> "Unknown"
-    else -> pct(row.chance)
-}
-
 private fun pct(value: Double?): String =
     if (value == null) "Unknown" else "${"%.2f".format(value * 100)}%"
 
-private fun num(value: Double): String =
-    if (value == value.toLong().toDouble()) value.toLong().toString() else "%.1f".format(value)
+private fun num(value: Double?): String = when (value) {
+    null -> "Unknown"
+    else -> if (value == value.toLong().toDouble()) value.toLong().toString() else "%.1f".format(value)
+}

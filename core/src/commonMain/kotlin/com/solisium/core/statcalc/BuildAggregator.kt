@@ -41,6 +41,12 @@ object BuildAggregator {
             for ((statId, value) in item.skillBonuses) {
                 add(map, statId, StatContribution("passives", "${item.name.ifEmpty { item.slot }} skill", value))
             }
+            for (effect in item.conditionalEffects) {
+                if (!effect.enabled) continue
+                for ((statId, value) in effect.stats) {
+                    add(map, statId, StatContribution("conditional", effect.label, value))
+                }
+            }
         }
 
         if (build.applyAttributeContributions) {

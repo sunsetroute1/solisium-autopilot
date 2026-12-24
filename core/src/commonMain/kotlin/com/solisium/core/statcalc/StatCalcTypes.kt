@@ -68,7 +68,9 @@ data class EquipmentItem(
     val enabled: Boolean,
     val baseStats: Map<String, Double>,
     val traits: Map<String, Double>,
+    val attributeBonuses: Map<AttributeId, Int> = emptyMap(),
     val skillBonuses: Map<String, Double>,
+    val conditionalEffects: List<ToggleEffect> = emptyList(),
     val notes: String = "",
 )
 
@@ -151,4 +153,6 @@ data class StatCalcSavedState(
     val compareBuildId: String?,
     val activeOpponentId: String,
     val combat: CombatInputs,
+    val thresholds: List<AttributeThreshold>,
+    val perPoint: List<PerPointBonus>,
 )

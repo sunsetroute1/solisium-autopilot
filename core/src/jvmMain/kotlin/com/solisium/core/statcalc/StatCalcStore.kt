@@ -46,7 +46,9 @@ class StatCalcStore(
             if (i < state.opponents.lastIndex) append(",")
             append("\n")
         }
-        append("  ]\n")
+        append("  ],\n")
+        append("  \"thresholds\": ").append(encodeThresholds(state.thresholds)).append(",\n")
+        append("  \"perPoint\": ").append(encodePerPoint(state.perPoint)).append("\n")
         append("}\n")
     }
 
@@ -55,14 +57,26 @@ class StatCalcStore(
         val version = root.long("version")?.toInt() ?: 1
         val builds = root.arr("builds").map { decodeBuild(it.asObj()) }
         val opponents = root.arr("opponents").map { decodeOpponent(it.asObj()) }
+        val thresholdRows = root.arr("thresholds")
+        val perPointRows = root.arr("perPoint")
         return StatCalcSavedState(
-            version = version,
+            version = version.coerceAtLeast(2),
             builds = builds.ifEmpty { StatCalcPresets.defaultBuilds() },
             opponents = opponents.ifEmpty { StatCalcPresets.defaultOpponents() },
             activeBuildId = root.str("activeBuildId") ?: builds.first().id,
             compareBuildId = root.str("compareBuildId"),
             activeOpponentId = root.str("activeOpponentId") ?: opponents.first().id,
             combat = root.obj("combat")?.let { decodeCombat(it) } ?: StatCalcPresets.defaultCombatInputs(),
+            thresholds = if (thresholdRows.isEmpty()) {
+                StatCalcFormulaConfig.defaultThresholds
+            } else {
+                thresholdRows.mapNotNull { decodeThreshold(it as? JsonValue.Obj) }
+            },
+            perPoint = if (perPointRows.isEmpty()) {
+                StatCalcFormulaConfig.defaultPerPoint
+            } else {
+                perPointRows.mapNotNull { decodePerPoint(it as? JsonValue.Obj) }
+            },
         )
     }
 
@@ -104,7 +118,7 @@ class StatCalcStore(
             characterName = obj.str("characterName") ?: "",
             attributes = if (attrs.isEmpty()) AttributeId.entries.associateWith { 0 } else attrs,
             sheetStats = sheet.ifEmpty { SheetStatCatalog.emptySheetStats() },
-            equipment = emptyList(),
+            equipment = decodeEquipment(obj.arr("equipment")),
             passives = decodeToggles(obj.arr("passives")),
             buffs = decodeToggles(obj.arr("buffs")),
             applyAttributeContributions = obj.bool("applyAttributeContributions") == true,
@@ -187,16 +201,165 @@ class StatCalcStore(
         }
         append(indent).append("  },\n")
         append(indent).append("  \"sheetStats\": {\n")
-        val sheetEntries = build.sheetStats.entries.filter { it.value != null }.toList()
+        val sheetEntries = build.sheetStats.entries.toList()
         sheetEntries.forEachIndexed { i, (k, v) ->
-            append(indent).append("    ").append(q(k)).append(": ").append(v)
+            append(indent).append("    ").append(q(k)).append(": ")
+            if (v == null) append("null") else append(v)
             if (i < sheetEntries.lastIndex) append(",")
             append("\n")
         }
         append(indent).append("  },\n")
+        append(indent).append("  \"equipment\": ").append(encodeEquipment(build.equipment, indent)).append(",\n")
         append(indent).append("  \"passives\": ").append(encodeToggles(build.passives, indent)).append(",\n")
         append(indent).append("  \"buffs\": ").append(encodeToggles(build.buffs, indent)).append("\n")
         append(indent).append("}")
+    }
+
+    private fun decodeEquipment(items: List<JsonValue>): List<EquipmentItem> {
+        if (items.isEmpty()) return EquipmentCatalog.emptyEquipment()
+        val bySlot = items.mapNotNull { item ->
+            val obj = item as? JsonValue.Obj ?: return@mapNotNull null
+            val slot = obj.str("slot") ?: return@mapNotNull null
+            val attrBonuses = mutableMapOf<AttributeId, Int>()
+            obj.obj("attributeBonuses")?.fields?.forEach { (key, value) ->
+                val id = attributeId(key) ?: return@forEach
+                attrBonuses[id] = when (value) {
+                    is JsonValue.Num -> value.value.toInt()
+                    else -> 0
+                }
+            }
+            EquipmentItem(
+                slot = slot,
+                name = obj.str("name") ?: "",
+                enabled = obj.bool("enabled") != false,
+                baseStats = decodeStatMap(obj.obj("baseStats")),
+                traits = decodeStatMap(obj.obj("traits")),
+                attributeBonuses = attrBonuses,
+                skillBonuses = decodeStatMap(obj.obj("skillBonuses")),
+                conditionalEffects = decodeToggles(obj.arr("conditionalEffects")),
+                notes = obj.str("notes") ?: "",
+            )
+        }.associateBy { it.slot }
+        return EquipmentCatalog.emptyEquipment().map { template ->
+            bySlot[template.slot] ?: template
+        }
+    }
+
+    private fun decodeStatMap(obj: JsonValue.Obj?): Map<String, Double> {
+        if (obj == null) return emptyMap()
+        val out = mutableMapOf<String, Double>()
+        obj.fields.forEach { (k, v) ->
+            (v as? JsonValue.Num)?.let { out[k] = it.value }
+        }
+        return out
+    }
+
+    private fun encodeEquipment(items: List<EquipmentItem>, indent: String): String = buildString {
+        append("[\n")
+        items.forEachIndexed { i, item ->
+            append(indent).append("    {\n")
+            append(indent).append("      \"slot\": ").append(q(item.slot)).append(",\n")
+            append(indent).append("      \"name\": ").append(q(item.name)).append(",\n")
+            append(indent).append("      \"enabled\": ").append(item.enabled).append(",\n")
+            append(indent).append("      \"notes\": ").append(q(item.notes)).append(",\n")
+            append(indent).append("      \"baseStats\": ").append(encodeStatMap(item.baseStats, indent, "      ")).append(",\n")
+            append(indent).append("      \"traits\": ").append(encodeStatMap(item.traits, indent, "      ")).append(",\n")
+            append(indent).append("      \"skillBonuses\": ").append(encodeStatMap(item.skillBonuses, indent, "      ")).append(",\n")
+            append(indent).append("      \"attributeBonuses\": {\n")
+            item.attributeBonuses.entries.forEachIndexed { j, (k, v) ->
+                append(indent).append("        \"${k.name.lowercase()}\": $v")
+                if (j < item.attributeBonuses.size - 1) append(",")
+                append("\n")
+            }
+            append(indent).append("      },\n")
+            append(indent).append("      \"conditionalEffects\": ").append(encodeToggles(item.conditionalEffects, indent)).append("\n")
+            append(indent).append("    }")
+            if (i < items.lastIndex) append(",")
+            append("\n")
+        }
+        append(indent).append("  ]")
+    }
+
+    private fun encodeStatMap(map: Map<String, Double>, linePrefix: String, entryPrefix: String): String = buildString {
+        append("{\n")
+        map.entries.forEachIndexed { i, (k, v) ->
+            append(linePrefix).append(entryPrefix).append(q(k)).append(": ").append(v)
+            if (i < map.size - 1) append(",")
+            append("\n")
+        }
+        append(linePrefix).append("}")
+    }
+
+    private fun decodeThreshold(obj: JsonValue.Obj?): AttributeThreshold? {
+        if (obj == null) return null
+        val attrName = obj.str("attribute") ?: return null
+        val attribute = attributeId(attrName) ?: return null
+        val value = obj.long("value")?.toInt() ?: return null
+        return AttributeThreshold(
+            attribute = attribute,
+            value = value,
+            bonuses = decodeStatMap(obj.obj("bonuses")),
+            source = obj.str("source") ?: "",
+            confidence = decodeConfidence(obj.str("confidence")),
+            notes = obj.str("notes") ?: "",
+        )
+    }
+
+    private fun decodePerPoint(obj: JsonValue.Obj?): PerPointBonus? {
+        if (obj == null) return null
+        val attrName = obj.str("attribute") ?: return null
+        val attribute = attributeId(attrName) ?: return null
+        val statId = obj.str("statId") ?: return null
+        val perPoint = obj.double("perPoint") ?: return null
+        return PerPointBonus(
+            attribute = attribute,
+            statId = statId,
+            perPoint = perPoint,
+            source = obj.str("source") ?: "",
+            confidence = decodeConfidence(obj.str("confidence")),
+            notes = obj.str("notes") ?: "",
+        )
+    }
+
+    private fun decodeConfidence(raw: String?): FormulaConfidence = when (raw?.lowercase()) {
+        "confirmed" -> FormulaConfidence.Confirmed
+        "community" -> FormulaConfidence.Community
+        "assumption" -> FormulaConfidence.Assumption
+        else -> FormulaConfidence.Unknown
+    }
+
+    private fun encodeThresholds(rows: List<AttributeThreshold>): String = buildString {
+        append("[\n")
+        rows.forEachIndexed { i, row ->
+            append("    {\n")
+            append("      \"attribute\": ").append(q(row.attribute.name.lowercase())).append(",\n")
+            append("      \"value\": ${row.value},\n")
+            append("      \"bonuses\": ").append(encodeStatMap(row.bonuses, "    ", "        ")).append(",\n")
+            append("      \"source\": ").append(q(row.source)).append(",\n")
+            append("      \"confidence\": ").append(q(row.confidence.name.lowercase())).append(",\n")
+            append("      \"notes\": ").append(q(row.notes)).append("\n")
+            append("    }")
+            if (i < rows.lastIndex) append(",")
+            append("\n")
+        }
+        append("  ]")
+    }
+
+    private fun encodePerPoint(rows: List<PerPointBonus>): String = buildString {
+        append("[\n")
+        rows.forEachIndexed { i, row ->
+            append("    {\n")
+            append("      \"attribute\": ").append(q(row.attribute.name.lowercase())).append(",\n")
+            append("      \"statId\": ").append(q(row.statId)).append(",\n")
+            append("      \"perPoint\": ${row.perPoint},\n")
+            append("      \"source\": ").append(q(row.source)).append(",\n")
+            append("      \"confidence\": ").append(q(row.confidence.name.lowercase())).append(",\n")
+            append("      \"notes\": ").append(q(row.notes)).append("\n")
+            append("    }")
+            if (i < rows.lastIndex) append(",")
+            append("\n")
+        }
+        append("  ]")
     }
 
     private fun encodeToggles(effects: List<ToggleEffect>, indent: String): String = buildString {

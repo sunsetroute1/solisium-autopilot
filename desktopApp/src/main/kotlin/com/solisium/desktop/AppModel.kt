@@ -276,6 +276,9 @@ class AppModel(private val scope: CoroutineScope) {
 
     var statCalcTab by mutableStateOf(StatCalcTab.Overview)
         private set
+
+    var statCalcSaveAsText by mutableStateOf("")
+        private set
     private var progressionCompleted = mutableSetOf<String>()
 
     var screen by mutableStateOf(Screen.Overview)
@@ -713,6 +716,55 @@ class AppModel(private val scope: CoroutineScope) {
         statCalcState = StatCalcPresets.freshState()
         statCalcStore.save(statCalcState)
         statCalcTab = StatCalcTab.Overview
+        statCalcSaveAsText = ""
+    }
+
+    fun onStatCalcSaveAsText(text: String) {
+        statCalcSaveAsText = text
+    }
+
+    fun updateActiveStatCalcBuild(transform: (com.solisium.core.statcalc.CharacterBuild) -> com.solisium.core.statcalc.CharacterBuild) {
+        updateStatCalc { state ->
+            state.copy(
+                builds = state.builds.map { build ->
+                    if (build.id == state.activeBuildId) transform(build) else build
+                },
+            )
+        }
+    }
+
+    fun saveStatCalcBuildAs() {
+        val name = statCalcSaveAsText.trim()
+        updateStatCalc { state ->
+            val source = state.builds.first { it.id == state.activeBuildId }
+            val copy = source.copy(
+                id = "saved-${System.currentTimeMillis()}",
+                name = name.ifEmpty { "${source.name} copy" },
+                isExample = false,
+                exampleNote = "",
+            )
+            state.copy(
+                builds = state.builds + copy,
+                activeBuildId = copy.id,
+            )
+        }
+        statCalcSaveAsText = ""
+    }
+
+    fun deleteStatCalcBuild(buildId: String) {
+        updateStatCalc { state ->
+            if (state.builds.size <= 1) return@updateStatCalc state
+            val remaining = state.builds.filterNot { it.id == buildId }
+            val active = when {
+                state.activeBuildId == buildId -> remaining.first().id
+                else -> state.activeBuildId
+            }
+            val compare = when {
+                state.compareBuildId == buildId -> remaining.firstOrNull { it.id != active }?.id
+                else -> state.compareBuildId
+            }
+            state.copy(builds = remaining, activeBuildId = active, compareBuildId = compare)
+        }
     }
 
     // ---- Key finder -------------------------------------------------------------
