@@ -103,20 +103,29 @@ object CombatFormulas {
 
     enum class MarginalPair { Hit, Crit, Heavy, Evasion, Endurance, Hae }
 
+    fun marginalBenefitPerIncrement(
+        offense: Double,
+        defense: Double,
+        pair: MarginalPair,
+        cap: GapCap?,
+        increment: Double = 100.0,
+    ): Double {
+        val step = increment.coerceAtLeast(1.0)
+        val before = pairChance(offense, defense, pair, cap)
+        val after = when (pair) {
+            MarginalPair.Evasion, MarginalPair.Endurance, MarginalPair.Hae ->
+                pairChance(offense, defense + step, pair, cap)
+            else -> pairChance(offense + step, defense, pair, cap)
+        }
+        return after - before
+    }
+
     fun marginalBenefitPer100(
         offense: Double,
         defense: Double,
         pair: MarginalPair,
         cap: GapCap?,
-    ): Double {
-        val before = pairChance(offense, defense, pair, cap)
-        val after = when (pair) {
-            MarginalPair.Evasion, MarginalPair.Endurance, MarginalPair.Hae ->
-                pairChance(offense, defense + 100, pair, cap)
-            else -> pairChance(offense + 100, defense, pair, cap)
-        }
-        return after - before
-    }
+    ): Double = marginalBenefitPerIncrement(offense, defense, pair, cap, 100.0)
 
     private fun pairChance(
         offense: Double,

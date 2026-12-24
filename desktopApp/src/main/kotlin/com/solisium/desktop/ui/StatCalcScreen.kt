@@ -103,18 +103,18 @@ fun StatCalcScreen(model: AppModel) {
             when (model.statCalcTab) {
                 StatCalcTab.CharacterStats -> {
                     item { StatCalcBuildIdentityCard(model, build) }
+                    item { StatCalcAggregationWarnings(build) }
                     item { StatCalcAttributeRow(model, build) }
                     item { StatCalcCharacterRawSummary(breakdown) }
                     item { StatCalcSheetStatsEditor(model, build) }
                     item { StatCalcAttributesPanel(model, build, thresholds) }
-                    item { StatBreakdownList("rangedHeavyAttackChance", breakdown) }
-                    item { StatBreakdownList("rangedHeavyAttackEvasion", breakdown) }
+                    item { StatCalcKeyStatBreakdowns(breakdown) }
                 }
                 StatCalcTab.Equipment -> {
                     item { StatCalcEquipmentPanel(model, build, breakdown) }
                 }
                 StatCalcTab.DummyTesting -> {
-                    item { StatCalcDummyTestingPanel(model, state, build) }
+                    item { StatCalcDummyTestingPanel(model, state, build, breakdown) }
                 }
                 StatCalcTab.PvpProbability -> {
                     item { PvpContextBanner(state.combat) }
@@ -149,6 +149,7 @@ fun StatCalcScreen(model: AppModel) {
                             rightBreak = compareBreakdown,
                             opponent = opponent,
                             inputs = state.combat,
+                            state = state,
                         )
                     }
                 }
@@ -266,6 +267,11 @@ private fun formatChance(row: ProbabilityResult?): String = when {
 
 private fun formatNum(value: Double): String =
     if (value == value.toLong().toDouble()) value.toLong().toString() else "%.1f".format(value)
+
+private fun formatNumNullable(value: Double?): String = when (value) {
+    null -> "Unknown"
+    else -> formatNum(value)
+}
 
 @Composable
 private fun CombatControls(model: AppModel, combat: CombatInputs) {
@@ -534,14 +540,36 @@ private fun ComparePanel(
     rightBreak: Map<String, com.solisium.core.statcalc.StatBreakdown>,
     opponent: OpponentProfile,
     inputs: CombatInputs,
+    state: StatCalcSavedState,
 ) {
-    val comparison = remember(left, right, leftBreak, rightBreak, opponent, inputs) {
-        BuildComparer.compareBuilds(left, right, leftBreak, rightBreak, opponent, inputs)
+    val comparison = remember(left, right, leftBreak, rightBreak, opponent, inputs, state.dummySessions) {
+        BuildComparer.compareBuilds(left, right, leftBreak, rightBreak, opponent, inputs, state.dummySessions)
     }
     Card(Modifier.fillMaxWidth()) {
         SectionLabel("Implications")
         comparison.implications.forEach { line ->
             Text("· $line", style = MaterialTheme.typography.bodyMedium, color = Palette.Text, modifier = Modifier.padding(vertical = 2.dp))
+        }
+        Spacer(Modifier.height(Spacing.md))
+        SectionLabel("Survivability tradeoffs")
+        comparison.survivabilityNotes.forEach { line ->
+            Text("· $line", style = MaterialTheme.typography.bodySmall, color = Palette.TextMuted)
+        }
+        Spacer(Modifier.height(Spacing.md))
+        SectionLabel("Dummy testing (measured)")
+        comparison.dummyNotes.forEach { line ->
+            Text("· $line", style = MaterialTheme.typography.bodySmall, color = Palette.Derived)
+        }
+        Spacer(Modifier.height(Spacing.md))
+        SectionLabel("Equipment source deltas")
+        comparison.equipmentSourceDeltas.take(12).forEach { row ->
+            if (row.delta != null && row.delta != 0.0) {
+                Text(
+                    "${row.label}: ${formatNumNullable(row.left)} → ${formatNumNullable(row.right)} (${formatNumNullable(row.delta)})",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Palette.TextMuted,
+                )
+            }
         }
         Spacer(Modifier.height(Spacing.md))
         SectionLabel("Combat probabilities (left ${left.name} / right ${right.name})")
@@ -564,8 +592,17 @@ private fun FormulaCard(formula: com.solisium.core.statcalc.FormulaRecord) {
         }
         Spacer(Modifier.height(Spacing.xs))
         Text(formula.equation, style = MaterialTheme.typography.bodySmall, color = Palette.Text)
+        Text("Inputs: ${formula.requiredInputs}", style = MaterialTheme.typography.bodySmall, color = Palette.TextMuted)
+        Text("Output: ${formula.output}", style = MaterialTheme.typography.bodySmall, color = Palette.TextMuted)
+        Text("Modes: ${formula.applicableModes}", style = MaterialTheme.typography.bodySmall, color = Palette.TextMuted)
         Text("Applies to: ${formula.appliesTo}", style = MaterialTheme.typography.bodySmall, color = Palette.TextMuted)
+        if (formula.knownExceptions.isNotEmpty()) {
+            Text("Exceptions: ${formula.knownExceptions}", style = MaterialTheme.typography.bodySmall, color = Palette.Unverified)
+        }
         Text("Source: ${formula.source}", style = MaterialTheme.typography.bodySmall, color = Palette.TextFaint)
+        if (formula.dateVerified.isNotEmpty()) {
+            Text("Verified: ${formula.dateVerified}", style = MaterialTheme.typography.bodySmall, color = Palette.TextFaint)
+        }
         if (formula.limitations.isNotEmpty()) {
             Spacer(Modifier.height(Spacing.xs))
             Text("Limitations: ${formula.limitations}", style = MaterialTheme.typography.bodySmall, color = Palette.Unverified)

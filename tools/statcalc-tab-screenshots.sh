@@ -1,68 +1,69 @@
 #!/usr/bin/env bash
 # Capture distinct StatCalc tab screenshots on Xvfb (1280x900).
+# Uses SOLISIUM_OPEN_CALCULATOR and SOLISIUM_STATCALC_TAB (StatCalcTab enum names).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
-chmod +x gradlew
 export SKIKO_RENDER_API=SOFTWARE
 DISPLAY_NUM=98
 export DISPLAY=:$DISPLAY_NUM
+OUT_DIR="${1:-/cursor/stores/bc-fce6707a-e066-48f1-8564-a30f81beb64c/media}"
+mkdir -p "$OUT_DIR"
+
 pkill -f "Xvfb :$DISPLAY_NUM" 2>/dev/null || true
+pkill -f com.solisium.desktop.MainKt 2>/dev/null || true
 Xvfb "$DISPLAY" -screen 0 1280x900x24 -ac &
 XVFB_PID=$!
 trap 'kill $XVFB_PID 2>/dev/null || true; pkill -f com.solisium.desktop.MainKt 2>/dev/null || true' EXIT
 sleep 1
 
-OUT_DIR="${1:-/cursor/stores/bc-fce6707a-e066-48f1-8564-a30f81beb64c/media}"
-mkdir -p "$OUT_DIR"
-
-./gradlew :desktopApp:run --quiet &
-APP_PID=$!
-for i in $(seq 1 120); do
-  if xdotool search --name "Solisium Autopilot" >/tmp/solisium-win.txt 2>/dev/null && [[ -s /tmp/solisium-win.txt ]]; then
-    break
-  fi
-  sleep 2
-done
-WID=$(head -1 /tmp/solisium-win.txt)
-if [[ -z "${WID:-}" ]]; then
-  echo "FAIL: no Solisium window"
-  exit 1
-fi
-xdotool windowfocus "$WID" 2>/dev/null || true
-sleep 2
-
-click_win() {
-  xdotool mousemove --window "$WID" "$1" "$2"
-  sleep 0.15
-  xdotool click 1
-  sleep 0.2
+wait_for_window() {
+  for _ in $(seq 1 90); do
+    if xdotool search --name "Solisium Autopilot" >/tmp/solisium-win.txt 2>/dev/null && [[ -s /tmp/solisium-win.txt ]]; then
+      return 0
+    fi
+    sleep 2
+  done
+  return 1
 }
 
-# Left nav → Calculator (verified on 1280x900)
-click_win 55 488
-sleep 2
-
-# Tab strip client coords on 1280x900 (calibrated on Xvfb)
-TAB_Y=278
-declare -a CAPTURES=(
-  "tab-equipment.png:405"
-  "tab-attributes.png:498"
-  "tab-combat-probability.png:608"
-  "tab-diminishing-returns.png:748"
-  "tab-opponent-profile.png:888"
-  "tab-build-comparison.png:1040"
-  "tab-formula-reference.png:1160"
-)
-
-for entry in "${CAPTURES[@]}"; do
-  IFS=: read -r file x <<<"$entry"
-  click_win "$x" "$TAB_Y"
-  sleep 2
+capture_tab() {
+  local enum_name="$1"
+  local file="$2"
+  pkill -f com.solisium.desktop.MainKt 2>/dev/null || true
+  sleep 1
+  SOLISIUM_OPEN_CALCULATOR=1 SOLISIUM_STATCALC_TAB="$enum_name" ./gradlew :desktopApp:run --quiet &
+  local app_pid=$!
+  if ! wait_for_window; then
+    kill "$app_pid" 2>/dev/null || true
+    echo "FAIL: no window for tab $enum_name"
+    exit 1
+  fi
+  local wid
+  wid=$(head -1 /tmp/solisium-win.txt)
+  xdotool windowfocus "$wid" 2>/dev/null || true
+  sleep 4
   scrot -o "$OUT_DIR/statcalc-$file"
   echo "Wrote $OUT_DIR/statcalc-$file"
+  md5sum "$OUT_DIR/statcalc-$file"
+  kill "$app_pid" 2>/dev/null || true
+  wait "$app_pid" 2>/dev/null || true
+  sleep 2
+}
+
+declare -a TABS=(
+  "CharacterStats:refactor-tab-character-statistics.png"
+  "Equipment:refactor-tab-equipment-breakdown.png"
+  "DummyTesting:refactor-tab-dummy-testing.png"
+  "PvpProbability:refactor-tab-pvp-probability.png"
+  "OpponentProfiles:refactor-tab-opponent-profiles.png"
+  "BuildComparison:refactor-tab-build-comparison.png"
+  "Formulas:refactor-tab-formula-documentation.png"
+)
+
+for entry in "${TABS[@]}"; do
+  IFS=: read -r enum_name file <<<"$entry"
+  capture_tab "$enum_name" "$file"
 done
 
-kill "$APP_PID" 2>/dev/null || true
-wait "$APP_PID" 2>/dev/null || true
-echo "OK"
+echo "OK — distinct tab captures via SOLISIUM_STATCALC_TAB"

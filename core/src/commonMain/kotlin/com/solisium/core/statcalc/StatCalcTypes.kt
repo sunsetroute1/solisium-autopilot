@@ -45,7 +45,11 @@ data class FormulaRecord(
     val id: String,
     val name: String,
     val equation: String,
+    val requiredInputs: String,
+    val output: String,
     val appliesTo: String,
+    val applicableModes: String,
+    val knownExceptions: String,
     val source: String,
     val dateVerified: String,
     val status: FormulaStatus,
@@ -137,7 +141,7 @@ data class CombatInputs(
     val includeBossStats: Boolean,
     val includeDirectional: Boolean,
     val skillBaseCcChance: Double,
-    val opponentContext: PvpOpponentContext = PvpOpponentContext.ScenarioSimulation,
+    val opponentContext: PvpOpponentContext = PvpOpponentContext.Unknown,
 )
 
 data class ProbabilityResult(
@@ -158,22 +162,32 @@ data class DummyTestSession(
     val buildId: String,
     val dummyType: DummyType,
     val weaponNotes: String,
+    val characterStatsSnapshot: Map<String, Double>,
+    val skillRotation: String,
+    val buffsDebuffs: String,
     val durationSec: Double,
+    val rotationSec: Double,
     val totalDamage: Double,
     val attackCount: Int,
     val criticalHits: Int,
     val heavyAttacks: Int,
     val glancingHits: Int,
+    val damageValues: List<Double>,
     val notes: String,
 )
 
 data class DummyTestMetrics(
     val dps: Double?,
     val avgDamagePerHit: Double?,
+    val minDamage: Double?,
+    val maxDamage: Double?,
     val critFrequency: Double?,
     val heavyFrequency: Double?,
     val glanceFrequency: Double?,
     val attacksPerSecond: Double?,
+    val damagePerRotation: Double?,
+    /** Histogram bucket label to hit count (e.g. "0-999" to 12). */
+    val damageDistribution: Map<String, Int>,
 )
 
 data class PvpObservationSession(
@@ -187,6 +201,8 @@ data class PvpObservationSession(
     val heavyAttacks: Int,
     val glancingHits: Int,
     val durationSec: Double,
+    val damageValues: List<Double>,
+    val skillUsageNotes: String,
     val notes: String,
 )
 
@@ -194,6 +210,8 @@ data class PvpValidationRow(
     val metric: String,
     val predicted: Double?,
     val observed: Double?,
+    val observedCiLow: Double?,
+    val observedCiHigh: Double?,
     val observations: Int,
     val sufficientSample: Boolean,
     val note: String,
@@ -210,9 +228,12 @@ data class CompareRow(
 data class BuildComparison(
     val attributes: List<CompareRow>,
     val stats: List<CompareRow>,
+    val equipmentSourceDeltas: List<CompareRow>,
     val leftCombat: List<ProbabilityResult>,
     val rightCombat: List<ProbabilityResult>,
     val implications: List<String>,
+    val survivabilityNotes: List<String>,
+    val dummyNotes: List<String>,
 )
 
 data class StatCalcSavedState(

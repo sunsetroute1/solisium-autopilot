@@ -209,7 +209,7 @@ object CombatEvaluator {
             if (stunChance != null && stunDef.value != null) {
                 CombatFormulas.ccLandChance(stunChance, stunDef.value, inputs.skillBaseCcChance, ccCap)
             } else null,
-            "cc-chance-vs-resist",
+            "stun-vs-resist",
         )
 
         val collisionChance = BuildAggregator.statValue(breakdown, "collisionChance")
@@ -220,7 +220,7 @@ object CombatEvaluator {
             if (collisionChance != null && collisionDef.value != null) {
                 CombatFormulas.ccLandChance(collisionChance, collisionDef.value, inputs.skillBaseCcChance, ccCap)
             } else null,
-            "cc-chance-vs-resist",
+            "collision-vs-resist",
         )
 
         return results.map { it.copy(hypothetical = hypothetical || it.hypothetical) }

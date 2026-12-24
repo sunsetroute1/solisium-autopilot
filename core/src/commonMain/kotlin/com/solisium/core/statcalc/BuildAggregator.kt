@@ -4,6 +4,31 @@ object BuildAggregator {
     private val armorSlots = setOf("helmet", "chest", "gloves", "pants", "boots", "cloak")
     private val accessorySlots = setOf("necklace", "bracelet", "ring1", "ring2", "belt")
 
+    fun aggregationWarnings(build: CharacterBuild): List<String> {
+        val warnings = mutableListOf<String>()
+        if (build.aggregationMode == AggregationMode.Sheet && build.applyAttributeContributions) {
+            warnings += "Sheet mode with attribute milestones enabled can double-count stats already baked into sheet totals. Disable attribute contributions or use equipment aggregation."
+        }
+        if (build.aggregationMode == AggregationMode.Equipment) {
+            val hasSheetNumbers = build.sheetStats.values.any { it != null && it != 0.0 }
+            if (hasSheetNumbers) {
+                warnings += "Equipment mode still stores sheet stat fields; only equipment/passives/buffs/attributes feed the breakdown — sheet totals are not merged to avoid double-counting."
+            }
+        }
+        return warnings
+    }
+
+    fun snapshotCombatStats(breakdown: Map<String, StatBreakdown>): Map<String, Double> {
+        val keys = listOf(
+            "meleeHitChance", "rangedHitChance", "magicHitChance",
+            "meleeCriticalHitChance", "rangedCriticalHitChance", "magicCriticalHitChance",
+            "meleeHeavyAttackChance", "rangedHeavyAttackChance", "magicHeavyAttackChance",
+        )
+        return keys.mapNotNull { id ->
+            BuildAggregator.statValue(breakdown, id)?.let { id to it }
+        }.toMap()
+    }
+
     /**
      * Base sheet attributes plus equipment slot attribute bonuses when summing gear.
      * Milestone and per-point math uses this in equipment aggregation mode.

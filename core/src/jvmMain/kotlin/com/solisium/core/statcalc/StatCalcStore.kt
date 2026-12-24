@@ -204,9 +204,9 @@ class StatCalcStore(
         includeDirectional = obj.bool("includeDirectional") == true,
         skillBaseCcChance = obj.double("skillBaseCcChance") ?: 0.7,
         opponentContext = when (obj.str("opponentContext")) {
-            "unknown" -> PvpOpponentContext.Unknown
+            "scenarioSimulation" -> PvpOpponentContext.ScenarioSimulation
             "knownDefender" -> PvpOpponentContext.KnownDefender
-            else -> PvpOpponentContext.ScenarioSimulation
+            else -> PvpOpponentContext.Unknown
         },
     )
 
@@ -458,6 +458,11 @@ class StatCalcStore(
         append(indent).append("  \"buildId\": ").append(q(s.buildId)).append(",\n")
         append(indent).append("  \"dummyType\": ").append(q(s.dummyType.name.lowercase())).append(",\n")
         append(indent).append("  \"weaponNotes\": ").append(q(s.weaponNotes)).append(",\n")
+        append(indent).append("  \"skillRotation\": ").append(q(s.skillRotation)).append(",\n")
+        append(indent).append("  \"buffsDebuffs\": ").append(q(s.buffsDebuffs)).append(",\n")
+        append(indent).append("  \"rotationSec\": ").append(s.rotationSec).append(",\n")
+        append(indent).append("  \"characterStatsSnapshot\": ").append(encodeDoubleMap(s.characterStatsSnapshot, indent)).append(",\n")
+        append(indent).append("  \"damageValues\": ").append(s.damageValues.joinToString(prefix = "[", postfix = "]")).append(",\n")
         append(indent).append("  \"durationSec\": ").append(s.durationSec).append(",\n")
         append(indent).append("  \"totalDamage\": ").append(s.totalDamage).append(",\n")
         append(indent).append("  \"attackCount\": ").append(s.attackCount).append(",\n")
@@ -470,24 +475,44 @@ class StatCalcStore(
 
     private fun decodeDummySession(obj: JsonValue.Obj?): DummyTestSession? {
         if (obj == null) return null
-        val type = when (obj.str("dummyType")) {
+        val type = when (obj.str("dummyType")?.lowercase()) {
             "powerfulpractice" -> DummyType.PowerfulPractice
             "other" -> DummyType.Other
             else -> DummyType.StandardPractice
         }
+        val snapshot = mutableMapOf<String, Double>()
+        obj.obj("characterStatsSnapshot")?.fields?.forEach { (k, v) ->
+            (v as? JsonValue.Num)?.let { snapshot[k] = it.value }
+        }
+        val damages = obj.arr("damageValues").mapNotNull { (it as? JsonValue.Num)?.value }
         return DummyTestSession(
             id = obj.str("id") ?: "dummy",
             buildId = obj.str("buildId") ?: "",
             dummyType = type,
             weaponNotes = obj.str("weaponNotes") ?: "",
+            characterStatsSnapshot = snapshot,
+            skillRotation = obj.str("skillRotation") ?: "",
+            buffsDebuffs = obj.str("buffsDebuffs") ?: "",
             durationSec = obj.double("durationSec") ?: 0.0,
+            rotationSec = obj.double("rotationSec") ?: 0.0,
             totalDamage = obj.double("totalDamage") ?: 0.0,
             attackCount = obj.long("attackCount")?.toInt() ?: 0,
             criticalHits = obj.long("criticalHits")?.toInt() ?: 0,
             heavyAttacks = obj.long("heavyAttacks")?.toInt() ?: 0,
             glancingHits = obj.long("glancingHits")?.toInt() ?: 0,
+            damageValues = damages,
             notes = obj.str("notes") ?: "",
         )
+    }
+
+    private fun encodeDoubleMap(map: Map<String, Double>, indent: String): String = buildString {
+        append("{\n")
+        map.entries.forEachIndexed { i, (k, v) ->
+            append(indent).append("    ").append(q(k)).append(": ").append(v)
+            if (i < map.size - 1) append(",")
+            append("\n")
+        }
+        append(indent).append("  }")
     }
 
     private fun encodePvpObservation(s: PvpObservationSession, indent: String): String = buildString {
@@ -502,6 +527,8 @@ class StatCalcStore(
         append(indent).append("  \"heavyAttacks\": ").append(s.heavyAttacks).append(",\n")
         append(indent).append("  \"glancingHits\": ").append(s.glancingHits).append(",\n")
         append(indent).append("  \"durationSec\": ").append(s.durationSec).append(",\n")
+        append(indent).append("  \"damageValues\": ").append(s.damageValues.joinToString(prefix = "[", postfix = "]")).append(",\n")
+        append(indent).append("  \"skillUsageNotes\": ").append(q(s.skillUsageNotes)).append(",\n")
         append(indent).append("  \"notes\": ").append(q(s.notes)).append("\n")
         append(indent).append("}")
     }
@@ -524,6 +551,8 @@ class StatCalcStore(
             heavyAttacks = obj.long("heavyAttacks")?.toInt() ?: 0,
             glancingHits = obj.long("glancingHits")?.toInt() ?: 0,
             durationSec = obj.double("durationSec") ?: 0.0,
+            damageValues = obj.arr("damageValues").mapNotNull { (it as? JsonValue.Num)?.value },
+            skillUsageNotes = obj.str("skillUsageNotes") ?: "",
             notes = obj.str("notes") ?: "",
         )
     }

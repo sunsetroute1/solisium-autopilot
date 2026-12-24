@@ -124,16 +124,23 @@ class StatCalcFormulasTest {
             buildId = "b",
             dummyType = DummyType.StandardPractice,
             weaponNotes = "",
+            characterStatsSnapshot = emptyMap(),
+            skillRotation = "A-A-Skill",
+            buffsDebuffs = "",
             durationSec = 60.0,
+            rotationSec = 12.0,
             totalDamage = 120_000.0,
             attackCount = 40,
             criticalHits = 10,
             heavyAttacks = 5,
             glancingHits = 1,
+            damageValues = listOf(2500.0, 3200.0, 1800.0),
             notes = "",
         )
         val m = DummyTesting.analyze(session)
-        assertEquals(2000.0, m.dps!!, 1e-6)
+        assertEquals(7500.0 / 60.0, m.dps!!, 1e-6)
+        assertEquals(1800.0, m.minDamage!!, 1e-6)
+        assertEquals(3200.0, m.maxDamage!!, 1e-6)
         assertEquals(0.25, m.critFrequency!!, 1e-6)
     }
 
@@ -203,6 +210,7 @@ class StatCalcFormulasTest {
                 includeBossStats = false,
                 includeDirectional = false,
                 skillBaseCcChance = 0.7,
+                opponentContext = PvpOpponentContext.ScenarioSimulation,
             ),
         )
         val crit = results.first { it.id == "crit" }

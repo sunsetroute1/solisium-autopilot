@@ -520,6 +520,7 @@ fun StatCalcDiminishingPanel(
     defenseStart: Double? = null,
 ) {
     var pair by remember { mutableStateOf(CombatFormulas.MarginalPair.Hit) }
+    var increment by remember { mutableStateOf(100.0) }
     var offense by remember { mutableStateOf(offenseStart ?: 1800.0) }
     var defense by remember { mutableStateOf(defenseStart ?: 1200.0) }
     val cap = CombatFormulas.capsFor(CombatMode.OpenWorld, when (pair) {
@@ -528,9 +529,13 @@ fun StatCalcDiminishingPanel(
         CombatFormulas.MarginalPair.Heavy -> CombatFormulas.PairKind.Heavy
         else -> CombatFormulas.PairKind.Hit
     })
-    val marginal = CombatFormulas.marginalBenefitPer100(offense, defense, pair, cap)
+    val marginal = CombatFormulas.marginalBenefitPerIncrement(offense, defense, pair, cap, increment)
   Card(Modifier.fillMaxWidth()) {
-        SectionLabel("Marginal benefit per +100")
+        SectionLabel("Stat investment (marginal benefit)")
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            ActionButton("+50", { increment = 50.0 }, primary = increment == 50.0)
+            ActionButton("+100", { increment = 100.0 }, primary = increment == 100.0)
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             listOf(
                 CombatFormulas.MarginalPair.Hit to "Hit vs Evasion",
@@ -554,7 +559,7 @@ fun StatCalcDiminishingPanel(
             }
         }
         Text(
-            "Marginal benefit of +100: ${"%.2f".format(marginal * 100)} percentage points",
+            "Marginal benefit of +${increment.toInt()}: ${"%.2f".format(marginal * 100)} percentage points",
             style = MaterialTheme.typography.bodyMedium,
             color = Palette.Derived,
         )
@@ -616,6 +621,28 @@ fun StatCalcDiminishingPanel(
 }
 
 @Composable
+fun StatCalcAggregationWarnings(build: CharacterBuild) {
+    val warnings = remember(build) { BuildAggregator.aggregationWarnings(build) }
+    if (warnings.isEmpty()) return
+    Card(Modifier.fillMaxWidth()) {
+        warnings.forEach { w ->
+            Text(w, style = MaterialTheme.typography.bodySmall, color = Palette.Unverified)
+        }
+    }
+}
+
+@Composable
+fun StatCalcKeyStatBreakdowns(breakdown: Map<String, StatBreakdown>) {
+    val keys = listOf(
+        "meleeHitChance", "meleeCriticalHitChance", "rangedHeavyAttackChance",
+        "rangedHeavyAttackEvasion", "meleeEvasion", "meleeEndurance",
+    )
+    keys.forEach { id ->
+        StatBreakdownList(id, breakdown)
+    }
+}
+
+@Composable
 fun StatCalcCharacterRawSummary(breakdown: Map<String, StatBreakdown>) {
     val offense = listOf(
         "meleeHitChance" to "Melee Hit",
@@ -655,15 +682,24 @@ fun StatCalcCharacterRawSummary(breakdown: Map<String, StatBreakdown>) {
 }
 
 @Composable
-fun StatCalcDummyTestingPanel(model: AppModel, state: StatCalcSavedState, build: CharacterBuild) {
+fun StatCalcDummyTestingPanel(
+    model: AppModel,
+    state: StatCalcSavedState,
+    build: CharacterBuild,
+    breakdown: Map<String, StatBreakdown>,
+) {
     var dummyType by remember { mutableStateOf(DummyType.StandardPractice) }
     var duration by remember { mutableStateOf(60.0) }
+    var rotationSec by remember { mutableStateOf(12.0) }
     var totalDamage by remember { mutableStateOf(0.0) }
     var attacks by remember { mutableStateOf(0.0) }
     var crits by remember { mutableStateOf(0.0) }
     var heavies by remember { mutableStateOf(0.0) }
     var glances by remember { mutableStateOf(0.0) }
     var weaponNotes by remember { mutableStateOf("") }
+    var skillRotation by remember { mutableStateOf("") }
+    var buffsDebuffs by remember { mutableStateOf("") }
+    var damageCsv by remember { mutableStateOf("") }
     Card(Modifier.fillMaxWidth()) {
         SectionLabel("Record dummy session (measured)")
         Text(
@@ -678,32 +714,37 @@ fun StatCalcDummyTestingPanel(model: AppModel, state: StatCalcSavedState, build:
             }
         }
         fieldRow("Duration (sec)", duration) { duration = it ?: 0.0 }
+        fieldRow("Rotation length (sec)", rotationSec) { rotationSec = it ?: 0.0 }
         fieldRow("Total damage", totalDamage) { totalDamage = it ?: 0.0 }
         fieldRow("Attack count", attacks) { attacks = it ?: 0.0 }
         fieldRow("Critical hits", crits) { crits = it ?: 0.0 }
         fieldRow("Heavy attacks", heavies) { heavies = it ?: 0.0 }
         fieldRow("Glancing hits (if noted)", glances) { glances = it ?: 0.0 }
-        Text("Weapon / rotation notes", style = MaterialTheme.typography.bodySmall, color = Palette.TextMuted)
-        BasicTextField(
-            value = weaponNotes,
-            onValueChange = { weaponNotes = it },
-            modifier = Modifier.fillMaxWidth(),
-            textStyle = MonoStyle.copy(color = Palette.Text),
-        )
+        multilineField("Weapon combination", weaponNotes) { weaponNotes = it }
+        multilineField("Skill rotation", skillRotation) { skillRotation = it }
+        multilineField("Buffs / debuffs active", buffsDebuffs) { buffsDebuffs = it }
+        multilineField("Individual damage values (comma-separated)", damageCsv) { damageCsv = it }
         Spacer(Modifier.height(Spacing.sm))
         ActionButton("Save session", {
+            val damages = damageCsv.split(',', ' ', ';').mapNotNull { StatCalcValidate.parseNumber(it.trim()) }
+            val snapshot = BuildAggregator.snapshotCombatStats(breakdown)
             model.addDummyTestSession(
                 DummyTestSession(
                     id = "dummy-${System.currentTimeMillis()}",
                     buildId = build.id,
                     dummyType = dummyType,
                     weaponNotes = weaponNotes,
+                    characterStatsSnapshot = snapshot,
+                    skillRotation = skillRotation,
+                    buffsDebuffs = buffsDebuffs,
                     durationSec = duration,
+                    rotationSec = rotationSec,
                     totalDamage = totalDamage,
                     attackCount = attacks.toInt(),
                     criticalHits = crits.toInt(),
                     heavyAttacks = heavies.toInt(),
                     glancingHits = glances.toInt(),
+                    damageValues = damages,
                     notes = "",
                 ),
             )
@@ -711,18 +752,40 @@ fun StatCalcDummyTestingPanel(model: AppModel, state: StatCalcSavedState, build:
     }
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         state.dummySessions.filter { it.buildId == build.id }.forEach { session ->
-      val metrics = DummyTesting.analyze(session)
-      Card(Modifier.fillMaxWidth()) {
-          Text("${session.dummyType.label} · ${session.durationSec.toInt()}s", color = Palette.Text)
-          Text("DPS ${metrics.dps?.let { "%.0f".format(it) } ?: "—"} · Avg/hit ${metrics.avgDamagePerHit?.let { "%.1f".format(it) } ?: "—"}", style = MaterialTheme.typography.bodySmall, color = Palette.TextMuted)
-          Text(
-              "Crit ${pct(metrics.critFrequency)} · Heavy ${pct(metrics.heavyFrequency)} · Glance ${pct(metrics.glanceFrequency)}",
-              style = MaterialTheme.typography.bodySmall,
-              color = Palette.Derived,
-          )
-        }
+            val metrics = DummyTesting.analyze(session)
+            Card(Modifier.fillMaxWidth()) {
+                Text("${session.dummyType.label} · ${session.durationSec.toInt()}s", color = Palette.Text)
+                Text(
+                    "DPS ${metrics.dps?.let { "%.0f".format(it) } ?: "—"} · Min/max ${metrics.minDamage?.let { "%.0f".format(it) } ?: "—"}/${metrics.maxDamage?.let { "%.0f".format(it) } ?: "—"} · Dmg/rotation ${metrics.damagePerRotation?.let { "%.0f".format(it) } ?: "—"}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Palette.TextMuted,
+                )
+                Text(
+                    "Crit ${pct(metrics.critFrequency)} · Heavy ${pct(metrics.heavyFrequency)} · Glance ${pct(metrics.glanceFrequency)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Palette.Derived,
+                )
+                if (metrics.damageDistribution.isNotEmpty()) {
+                    Text(
+                        "Distribution: " + metrics.damageDistribution.entries.joinToString { "${it.key}=${it.value}" },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Palette.TextFaint,
+                    )
+                }
+            }
         }
     }
+}
+
+@Composable
+private fun multilineField(label: String, value: String, onChange: (String) -> Unit) {
+    Text(label, style = MaterialTheme.typography.bodySmall, color = Palette.TextMuted)
+    BasicTextField(
+        value = value,
+        onValueChange = onChange,
+        modifier = Modifier.fillMaxWidth(),
+        textStyle = MonoStyle.copy(color = Palette.Text),
+    )
 }
 
 @Composable
@@ -751,6 +814,10 @@ fun StatCalcPvpObservationPanel(
     var hits by remember { mutableStateOf(95.0) }
     var crits by remember { mutableStateOf(40.0) }
     var heavies by remember { mutableStateOf(20.0) }
+    var glances by remember { mutableStateOf(0.0) }
+    var duration by remember { mutableStateOf(120.0) }
+    var damageCsv by remember { mutableStateOf("") }
+    var skillNotes by remember { mutableStateOf("") }
     val predicted = remember(breakdown, opponent, combat) {
         CombatProbabilityEngine.evaluate(breakdown, opponent, combat)
     }
@@ -761,11 +828,16 @@ fun StatCalcPvpObservationPanel(
             style = MaterialTheme.typography.bodySmall,
             color = Palette.TextFaint,
         )
+        fieldRow("Duration (sec)", duration) { duration = it ?: 0.0 }
         fieldRow("Attempts", attempts) { attempts = it ?: 0.0 }
         fieldRow("Hits", hits) { hits = it ?: 0.0 }
         fieldRow("Critical hits", crits) { crits = it ?: 0.0 }
         fieldRow("Heavy attacks", heavies) { heavies = it ?: 0.0 }
+        fieldRow("Glancing hits", glances) { glances = it ?: 0.0 }
+        multilineField("Skill usage notes", skillNotes) { skillNotes = it }
+        multilineField("Damage values (comma-separated)", damageCsv) { damageCsv = it }
         ActionButton("Compare to prediction", {
+            val damages = damageCsv.split(',', ' ', ';').mapNotNull { StatCalcValidate.parseNumber(it.trim()) }
             val session = PvpObservationSession(
                 id = "pvp-${System.currentTimeMillis()}",
                 buildId = state.activeBuildId,
@@ -775,8 +847,10 @@ fun StatCalcPvpObservationPanel(
                 hits = hits.toInt(),
                 criticalHits = crits.toInt(),
                 heavyAttacks = heavies.toInt(),
-                glancingHits = 0,
-                durationSec = 0.0,
+                glancingHits = glances.toInt(),
+                durationSec = duration,
+                damageValues = damages,
+                skillUsageNotes = skillNotes,
                 notes = "",
             )
             model.addPvpObservation(session)
@@ -785,8 +859,13 @@ fun StatCalcPvpObservationPanel(
         if (last != null) {
             Spacer(Modifier.height(Spacing.sm))
             PvpEmpiricalValidation.compare(predicted, last).forEach { row ->
+                val ci = if (row.observedCiLow != null && row.observedCiHigh != null) {
+                    " · 95% CI ${pct(row.observedCiLow)}–${pct(row.observedCiHigh)}"
+                } else {
+                    ""
+                }
                 Text(
-                    "${row.metric}: predicted ${pct(row.predicted)} · observed ${pct(row.observed)} (n=${row.observations})",
+                    "${row.metric}: predicted ${pct(row.predicted)} · observed ${pct(row.observed)} (n=${row.observations})$ci",
                     style = MaterialTheme.typography.bodySmall,
                     color = if (row.sufficientSample) Palette.Text else Palette.Unverified,
                 )
