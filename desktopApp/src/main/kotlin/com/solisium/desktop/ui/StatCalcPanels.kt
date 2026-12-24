@@ -1,5 +1,6 @@
 package com.solisium.desktop.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -20,8 +21,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
+import com.solisium.core.statcalc.BuildAggregator
 import com.solisium.core.json.JsonParser
 import com.solisium.core.json.JsonValue
 import com.solisium.core.statcalc.AggregationMode
@@ -409,11 +415,16 @@ fun StatCalcAttributesPanel(
     build: CharacterBuild,
     thresholds: List<AttributeThreshold>,
 ) {
-    val bonuses = remember(build.attributes, thresholds) {
-        AttributeCalculator.thresholdBonuses(build.attributes, thresholds)
+    val effective = remember(build.attributes, build.equipment, build.aggregationMode) {
+        BuildAggregator.effectiveAttributes(build)
+    }
+    val bonuses = remember(effective, thresholds) {
+        AttributeCalculator.thresholdBonuses(effective, thresholds)
     }
     AttributeId.entries.forEach { id ->
-        val value = build.attributes[id] ?: 0
+        val sheetValue = build.attributes[id] ?: 0
+        val value = effective[id] ?: sheetValue
+        val equipmentBonus = if (build.aggregationMode == AggregationMode.Equipment) value - sheetValue else 0
         val next = AttributeCalculator.nextThreshold(id, value, thresholds)
         val distance = AttributeCalculator.distanceToNext(id, value, thresholds)
         Card(Modifier.fillMaxWidth()) {
@@ -425,6 +436,13 @@ fun StatCalcAttributesPanel(
                     model.updateActiveStatCalcBuild { it.copy(attributes = it.attributes + (id to clamped)) }
                 },
             )
+            if (equipmentBonus != 0) {
+                Text(
+                    "Includes +$equipmentBonus from equipment attribute bonuses (effective $value for milestones).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Palette.Derived,
+                )
+            }
             Text(
                 "Distance to next threshold: ${distance ?: "Cap reached"}${next?.let { " (next at ${it.value})" } ?: ""}",
                 style = MaterialTheme.typography.bodySmall,
@@ -529,21 +547,58 @@ fun StatCalcDiminishingPanel(
         )
         Text("Community curves; PvP open-world caps apply when relevant.", style = MaterialTheme.typography.bodySmall, color = Palette.TextFaint)
         Spacer(Modifier.height(Spacing.sm))
-        val sample = (0 until 12).map { i ->
-            val off = 500.0 + i * 150.0
-            val chance = when (pair) {
-                CombatFormulas.MarginalPair.Hit -> CombatFormulas.hitChance(off, defense, cap)
-                CombatFormulas.MarginalPair.Crit -> CombatFormulas.critChance(off, defense, cap)
-                CombatFormulas.MarginalPair.Heavy -> CombatFormulas.heavyAttackChance(off, defense, cap)
-                CombatFormulas.MarginalPair.Evasion -> CombatFormulas.evasionChance(off, defense, cap)
-                CombatFormulas.MarginalPair.Endurance -> 1.0 - CombatFormulas.critChance(defense, off, cap)
-                CombatFormulas.MarginalPair.Hae -> 1.0 - CombatFormulas.heavyAttackChance(defense, off, cap)
+        val sample = remember(offense, defense, pair, cap) {
+            (0 until 24).map { i ->
+                val off = 500.0 + i * 150.0
+                val chance = when (pair) {
+                    CombatFormulas.MarginalPair.Hit -> CombatFormulas.hitChance(off, defense, cap)
+                    CombatFormulas.MarginalPair.Crit -> CombatFormulas.critChance(off, defense, cap)
+                    CombatFormulas.MarginalPair.Heavy -> CombatFormulas.heavyAttackChance(off, defense, cap)
+                    CombatFormulas.MarginalPair.Evasion -> CombatFormulas.evasionChance(off, defense, cap)
+                    CombatFormulas.MarginalPair.Endurance -> 1.0 - CombatFormulas.critChance(defense, off, cap)
+                    CombatFormulas.MarginalPair.Hae -> 1.0 - CombatFormulas.heavyAttackChance(defense, off, cap)
+                }
+                off to chance
             }
-            off to chance
         }
-        sample.forEach { (off, chance) ->
-            Text("Offense ${off.toInt()}: ${"%.2f".format(chance * 100)}%", style = MaterialTheme.typography.bodySmall, color = Palette.TextMuted)
+        val maxChance = remember(sample) { sample.maxOfOrNull { it.second }?.coerceAtLeast(0.01) ?: 1.0 }
+        Text("Chance curve (offense stat on X-axis)", style = MaterialTheme.typography.bodySmall, color = Palette.TextMuted)
+        Canvas(Modifier.fillMaxWidth().height(160.dp)) {
+            val padX = 28f
+            val padY = 16f
+            val w = size.width - padX * 2
+            val h = size.height - padY * 2
+            if (sample.size < 2 || w <= 0 || h <= 0) return@Canvas
+            val path = Path()
+            sample.forEachIndexed { index, (_, chance) ->
+                val x = padX + w * index / (sample.lastIndex.coerceAtLeast(1))
+                val y = padY + h * (1f - (chance / maxChance).toFloat())
+                if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            drawPath(
+                path,
+                color = Palette.Derived,
+                style = Stroke(width = 2.5f, cap = StrokeCap.Round),
+            )
+            drawLine(
+                color = Palette.TextFaint.copy(alpha = 0.35f),
+                start = Offset(padX, padY + h),
+                end = Offset(padX + w, padY + h),
+                strokeWidth = 1f,
+            )
+            drawLine(
+                color = Palette.TextFaint.copy(alpha = 0.35f),
+                start = Offset(padX, padY),
+                end = Offset(padX, padY + h),
+                strokeWidth = 1f,
+            )
         }
+        Text(
+            "Sample: offense ${sample.first().first.toInt()} → ${"%.1f".format(sample.first().second * 100)}% · " +
+                "${sample.last().first.toInt()} → ${"%.1f".format(sample.last().second * 100)}%",
+            style = MaterialTheme.typography.bodySmall,
+            color = Palette.TextMuted,
+        )
     }
 }
 

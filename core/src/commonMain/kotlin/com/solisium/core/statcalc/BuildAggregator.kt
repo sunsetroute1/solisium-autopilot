@@ -4,6 +4,25 @@ object BuildAggregator {
     private val armorSlots = setOf("helmet", "chest", "gloves", "pants", "boots", "cloak")
     private val accessorySlots = setOf("necklace", "bracelet", "ring1", "ring2", "belt")
 
+    /**
+     * Base sheet attributes plus equipment slot attribute bonuses when summing gear.
+     * Milestone and per-point math uses this in equipment aggregation mode.
+     */
+    fun effectiveAttributes(build: CharacterBuild): Map<AttributeId, Int> {
+        val totals = build.attributes.toMutableMap()
+        AttributeId.entries.forEach { id -> if (totals[id] == null) totals[id] = 0 }
+        if (build.aggregationMode == AggregationMode.Equipment) {
+            for (item in build.equipment) {
+                if (!item.enabled) continue
+                for ((attribute, bonus) in item.attributeBonuses) {
+                    if (bonus == 0) continue
+                    totals[attribute] = (totals[attribute] ?: 0) + bonus
+                }
+            }
+        }
+        return totals.mapValues { (_, value) -> AttributeCalculator.clampAttribute(value) }
+    }
+
     fun aggregateBuild(
         build: CharacterBuild,
         thresholds: List<AttributeThreshold>,
@@ -50,10 +69,14 @@ object BuildAggregator {
         }
 
         if (build.applyAttributeContributions) {
-            val attrs = AttributeCalculator.thresholdBonuses(build.attributes, thresholds) +
-                AttributeCalculator.perPointBonuses(build.attributes, perPoint)
-            for ((statId, value) in attrs) {
-                add(map, statId, StatContribution("attributes", "Attributes", value))
+            val effective = effectiveAttributes(build)
+            val fromThresholds = AttributeCalculator.thresholdBonuses(effective, thresholds)
+            val fromPerPoint = AttributeCalculator.perPointBonuses(effective, perPoint)
+            for ((statId, value) in fromThresholds) {
+                add(map, statId, StatContribution("attributes", "Attribute milestones", value))
+            }
+            for ((statId, value) in fromPerPoint) {
+                add(map, statId, StatContribution("attributes", "Attribute per-point", value))
             }
         }
 

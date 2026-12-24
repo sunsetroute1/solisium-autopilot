@@ -71,6 +71,37 @@ class StatCalcFormulasTest {
     }
 
     @Test
+    fun equipmentAttributeBonusesRaiseEffectiveAttributes() {
+        val build = StatCalcPresets.createPredatorBuild().copy(
+            aggregationMode = AggregationMode.Equipment,
+            equipment = listOf(
+                EquipmentItem(
+                    slot = "chest",
+                    name = "Test chest",
+                    enabled = true,
+                    baseStats = emptyMap(),
+                    traits = emptyMap(),
+                    skillBonuses = emptyMap(),
+                    attributeBonuses = mapOf(AttributeId.Strength to 25),
+                ),
+            ),
+        )
+        val effective = BuildAggregator.effectiveAttributes(build)
+        assertEquals(130, effective[AttributeId.Strength])
+        val bonusesWithGear = AttributeCalculator.thresholdBonuses(
+            effective,
+            StatCalcFormulaConfig.defaultThresholds,
+        )
+        val bonusesSheetOnly = AttributeCalculator.thresholdBonuses(
+            build.attributes,
+            StatCalcFormulaConfig.defaultThresholds,
+        )
+        assertTrue(
+            (bonusesWithGear["maxHealth"] ?: 0.0) > (bonusesSheetOnly["maxHealth"] ?: 0.0),
+        )
+    }
+
+    @Test
     fun predatorSheetAggregation() {
         val build = StatCalcPresets.createPredatorBuild()
         val breakdown = BuildAggregator.aggregateBuild(
