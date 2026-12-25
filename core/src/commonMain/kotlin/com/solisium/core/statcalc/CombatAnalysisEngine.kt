@@ -46,7 +46,8 @@ object CombatAnalysisEngine {
         inputs: CombatInputs,
         skills: List<DamageSkillDefinition>,
         ruleset: CombatRulesetSnapshot,
-    ): DamageSimulationResult = DamageSimulator.simulate(breakdown, opponent, inputs, skills, ruleset)
+        damageConfig: DamageSimulationConfig = DamageSimulationConfig(),
+    ): DamageSimulationResult = DamageSimulator.simulate(breakdown, opponent, inputs, skills, ruleset, damageConfig)
 
     fun optimizeRatingExchanges(
         breakdown: Map<String, StatBreakdown>,

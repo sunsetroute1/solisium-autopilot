@@ -30,24 +30,32 @@ object BuildOptimizer {
         val hitOff = BuildAggregator.statValue(breakdown, typed(type, "HitChance")) ?: return emptyList()
         val critOff = BuildAggregator.statValue(breakdown, typed(type, "CriticalHitChance")) ?: return emptyList()
         val heavyOff = BuildAggregator.statValue(breakdown, typed(type, "HeavyAttackChance")) ?: return emptyList()
+        val ownEnd = BuildAggregator.statValue(breakdown, typed(type, "Endurance")) ?: 0.0
+        val oppCrit = opponentOffense(opponent, type, "CriticalHitChance")
         val eva = opponentDefense(opponent, type, "Evasion")
-        var end = opponentDefense(opponent, type, "Endurance")
         val hae = opponentDefense(opponent, type, "HeavyAttackEvasion")
         val hitCap = CombatFormulas.capsFor(inputs.mode, CombatFormulas.PairKind.Hit, ruleset)
         val critCap = CombatFormulas.capsFor(inputs.mode, CombatFormulas.PairKind.Crit, ruleset)
         val heavyCap = CombatFormulas.capsFor(inputs.mode, CombatFormulas.PairKind.Heavy, ruleset)
         val k = ruleset.hitCurveK
 
-        fun chances(hit: Double, crit: Double, heavy: Double, endurance: Double = end) = Triple(
+        fun chances(hit: Double, crit: Double, heavy: Double) = Triple(
             CombatFormulas.hitChance(hit, eva, hitCap, k),
-            CombatFormulas.critChance(crit, endurance, critCap, k),
+            CombatFormulas.critChance(crit, opponentDefense(opponent, type, "Endurance"), critCap, k),
             CombatFormulas.heavyAttackChance(heavy, hae, heavyCap, k),
         )
 
         val before = chances(hitOff, critOff, heavyOff)
         val results = mutableListOf<RatingExchangeResult>()
 
-        fun add(id: String, label: String, after: Triple<Double, Double, Double>, note: String, estimated: Boolean) {
+        fun add(
+            id: String,
+            label: String,
+            after: Triple<Double, Double, Double>,
+            note: String,
+            estimated: Boolean,
+            defense: Pair<Pair<Double, Double>, Pair<Double, Double>>? = null,
+        ) {
             results += RatingExchangeResult(
                 exchangeId = id,
                 label = label,
@@ -57,6 +65,10 @@ object BuildOptimizer {
                 critChanceAfter = after.second,
                 heavyChanceBefore = before.third,
                 heavyChanceAfter = after.third,
+                opponentCritVsYouBefore = defense?.first?.first,
+                opponentCritVsYouAfter = defense?.first?.second,
+                glanceVsYouBefore = defense?.second?.first,
+                glanceVsYouAfter = defense?.second?.second,
                 note = note,
                 estimated = estimated,
             )
@@ -76,13 +88,22 @@ object BuildOptimizer {
             "Reallocate ${amount} hit rating to heavy attack rating.",
             false,
         )
-        val endAfter = end + amount
+        fun defenseVsOpponent(selfEndurance: Double): Pair<Double, Double> {
+            val critAgainst = CombatFormulas.critChance(oppCrit, selfEndurance, critCap, k)
+            val glance = CombatFormulas.glanceChance(selfEndurance, oppCrit, critCap)
+            return critAgainst to glance
+        }
+        val defBefore = defenseVsOpponent(ownEnd)
+        val defAfter = defenseVsOpponent(ownEnd + amount)
         add(
             "offense-for-endurance",
-            "${amount} offensive rating → ${amount} Endurance (defender)",
-            chances(hitOff - amount, critOff, heavyOff, endAfter),
-            "Attacker loses ${amount} hit rating; defender gains ${amount} ${type.name.lowercase()} endurance.",
+            "${amount} Hit → ${amount} your ${type.name.lowercase()} Endurance",
+            chances(hitOff - amount, critOff, heavyOff),
+            "You reallocate ${amount} hit rating to ${amount} ${type.name.lowercase()} endurance. " +
+                "Opponent crit vs you: ${"%.3f".format(defBefore.first)} → ${"%.3f".format(defAfter.first)}; " +
+                "glance: ${"%.3f".format(defBefore.second)} → ${"%.3f".format(defAfter.second)}.",
             false,
+            defense = (defBefore.first to defAfter.first) to (defBefore.second to defAfter.second),
         )
 
         val hitFromDex = perPointRating(perPoint, AttributeId.Dexterity, typed(type, "HitChance"), amount)
@@ -118,6 +139,15 @@ object BuildOptimizer {
         DamageType.Melee -> "melee$suffix"
         DamageType.Ranged -> "ranged$suffix"
         DamageType.Magic -> "magic$suffix"
+    }
+
+    private fun opponentOffense(opponent: OpponentProfile, type: DamageType, suffix: String): Double {
+        val prefix = when (type) {
+            DamageType.Melee -> "melee"
+            DamageType.Ranged -> "ranged"
+            DamageType.Magic -> "magic"
+        }
+        return opponent.stats["$prefix$suffix"] ?: 0.0
     }
 
     private fun opponentDefense(opponent: OpponentProfile, type: DamageType, kind: String): Double {

@@ -67,6 +67,35 @@ object CombatFormulas {
         return sdb / (sdb + denominator)
     }
 
+    /** Critical damage dealt/resist are percentage-point sheet stats (community/datamined interaction). */
+    fun criticalDamageMultiplier(dealtPct: Double, resistPct: Double): Double {
+        val delta = maxOf(0.0, dealtPct - resistPct)
+        return 1.0 + delta / 100.0
+    }
+
+    /** Heavy bonus/resist are percentage points around 200% heavy base; 150% floor when bonus does not overcome resist. */
+    fun heavyDamageMultiplier(dealtPct: Double, resistPct: Double): Double {
+        val candidate = 2.0 + (dealtPct - resistPct) / 100.0
+        return maxOf(1.5, candidate)
+    }
+
+    fun expectedDamagePerCast(
+        perHit: Double,
+        hitCount: Int,
+        hitP: Double,
+        critP: Double,
+        heavyP: Double,
+        critEligible: Boolean,
+        heavyEligible: Boolean,
+        critDamageMult: Double?,
+        heavyDamageMult: Double?,
+    ): Double {
+        val critMult = if (critEligible) critDamageMult ?: 1.0 else 1.0
+        val heavyMult = if (heavyEligible) heavyDamageMult ?: 1.0 else 1.0
+        val procBonus = critP * (critMult - 1.0) + heavyP * (heavyMult - 1.0)
+        return perHit * hitCount * hitP * (1.0 + procBonus)
+    }
+
     fun skillDamageResistPct(sdr: Double): Double {
         if (sdr <= 0) return 0.0
         return sdr / (sdr + 700)

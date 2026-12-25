@@ -51,15 +51,30 @@ capture_tab() {
   sleep 2
 }
 
-declare -a TABS=(
-  "CharacterStats:refactor-tab-character-statistics.png"
-  "Equipment:refactor-tab-equipment-breakdown.png"
-  "DummyTesting:refactor-tab-dummy-testing.png"
-  "PvpProbability:refactor-tab-pvp-probability.png"
-  "OpponentProfiles:refactor-tab-opponent-profiles.png"
-  "BuildComparison:refactor-tab-build-comparison.png"
-  "Formulas:refactor-tab-formula-documentation.png"
-)
+if [[ "${SOLISIUM_ENGINE_TABS_ONLY:-}" == "1" ]]; then
+  declare -a TABS=(
+    "DamageSimulator:engine-tab-damage-simulator.png"
+    "PvpMatchups:engine-tab-pvp-matchups.png"
+    "BuildOptimizer:engine-tab-build-optimizer.png"
+    "CombatHistory:engine-tab-combat-history.png"
+    "PatchRuleset:engine-tab-patch-ruleset.png"
+  )
+else
+  declare -a TABS=(
+    "CharacterStats:refactor-tab-character-statistics.png"
+    "Equipment:refactor-tab-equipment-breakdown.png"
+    "DummyTesting:refactor-tab-dummy-testing.png"
+    "PvpProbability:refactor-tab-pvp-probability.png"
+    "OpponentProfiles:refactor-tab-opponent-profiles.png"
+    "BuildComparison:refactor-tab-build-comparison.png"
+    "Formulas:refactor-tab-formula-documentation.png"
+    "DamageSimulator:engine-tab-damage-simulator.png"
+    "PvpMatchups:engine-tab-pvp-matchups.png"
+    "BuildOptimizer:engine-tab-build-optimizer.png"
+    "CombatHistory:engine-tab-combat-history.png"
+    "PatchRuleset:engine-tab-patch-ruleset.png"
+  )
+fi
 
 for entry in "${TABS[@]}"; do
   IFS=: read -r enum_name file <<<"$entry"

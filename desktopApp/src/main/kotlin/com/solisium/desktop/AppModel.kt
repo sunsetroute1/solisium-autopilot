@@ -798,6 +798,22 @@ class AppModel(private val scope: CoroutineScope) {
         }
     }
 
+    fun updateDamageSkill(skillId: String, transform: (com.solisium.core.statcalc.DamageSkillDefinition) -> com.solisium.core.statcalc.DamageSkillDefinition) {
+        updateStatCalc { state ->
+            state.copy(
+                damageSkills = state.damageSkills.map { if (it.id == skillId) transform(it) else it },
+            )
+        }
+    }
+
+    fun removeDamageSkill(skillId: String) {
+        updateStatCalc { it.copy(damageSkills = it.damageSkills.filter { s -> s.id != skillId }) }
+    }
+
+    fun updateDamageSimulation(transform: (com.solisium.core.statcalc.DamageSimulationConfig) -> com.solisium.core.statcalc.DamageSimulationConfig) {
+        updateStatCalc { it.copy(damageSimulation = transform(it.damageSimulation)) }
+    }
+
     fun recordCombatHistorySnapshot() {
         val state = statCalcState
         val build = state.builds.find { it.id == state.activeBuildId } ?: return

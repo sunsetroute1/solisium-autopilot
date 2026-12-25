@@ -12,6 +12,16 @@ class StatCalcFormulasTest {
     }
 
     @Test
+    fun morganMeleeHitVsBalancedArenaIsFullHit() {
+        val hit = 1798.9
+        val eva = 1200.0
+        val ruleset = CombatRulesetRegistry.defaultRuleset()
+        val cap = CombatFormulas.capsFor(CombatMode.Arena, CombatFormulas.PairKind.Hit, ruleset)
+        val p = CombatFormulas.hitChance(hit, eva, cap, ruleset.hitCurveK)
+        assertEquals(1.0, p, 1e-9, "Hit ≥ Evasion with gap inside Arena cap is 100% miss curve")
+    }
+
+    @Test
     fun evasionUsesThousandCurve() {
         assertEquals(900.0 / 1900.0, CombatFormulas.evasionChance(1900.0, 1000.0), 1e-9)
         assertEquals(1.0 - 900.0 / 1900.0, CombatFormulas.hitChance(1000.0, 1900.0), 1e-9)

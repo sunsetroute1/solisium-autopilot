@@ -11,6 +11,7 @@ object DamageSimulator {
         inputs: CombatInputs,
         skills: List<DamageSkillDefinition>,
         ruleset: CombatRulesetSnapshot,
+        damageConfig: DamageSimulationConfig = DamageSimulationConfig(),
     ): DamageSimulationResult {
         if (inputs.opponentContext == PvpOpponentContext.Unknown) {
             val lines = skills.map { skill ->
@@ -21,7 +22,7 @@ object DamageSimulator {
                     confidence = skill.confidence,
                     steps = listOf(
                         "weapon=${skill.weapon}",
-                        "baseDamage=${skill.baseDamage} coeff=${skill.coefficient} hits=${skill.hitCount}",
+                        "baseDamage=${skill.baseDamage} coeff=${skill.coefficient} hits=${skill.hitCount} type=${skill.damageType}",
                         "experimental user parameters — no expected damage without defender",
                         "ruleset=${ruleset.id}",
                     ),
@@ -42,23 +43,60 @@ object DamageSimulator {
         val heavyP = probs.find { it.id == "heavy" }?.chance ?: 0.0
         val sdb = StatAggregationEngine.statValue(breakdown, "skillDamageBoost") ?: 0.0
         val sdbPct = CombatFormulas.skillDamageBoostPct(sdb, ruleset.sdbDenominator)
+        val multipliers = DamageBonusResolver.resolve(
+            breakdown,
+            opponent,
+            damageConfig,
+            defenderKnown = true,
+        )
 
         val lines = skills.filter { it.damageType == inputs.damageType }.map { skill ->
             val perHit = skill.baseDamage * skill.coefficient * (1.0 + sdbPct)
-            val critMult = if (skill.critEligible) 1.0 + critP else 1.0
-            val heavyMult = if (skill.heavyEligible) 1.0 + heavyP * 0.5 else 1.0
-            val expected = perHit * skill.hitCount * hitP * critMult * heavyMult
+            val expected = CombatFormulas.expectedDamagePerCast(
+                perHit,
+                skill.hitCount,
+                hitP,
+                critP,
+                heavyP,
+                skill.critEligible,
+                skill.heavyEligible,
+                multipliers.critDamage,
+                multipliers.heavyDamage,
+            )
+            val multNotes = buildList {
+                add("hitP=$hitP (formula hit-vs-evasion, ruleset ${ruleset.id})")
+                add("critP=$critP heavyP=$heavyP")
+                if (skill.critEligible) {
+                    val m = multipliers.critDamage
+                    add(
+                        if (m != null) {
+                            "critDamageMult=$m (sheet/override %, formula critical-damage-multiplier)"
+                        } else {
+                            "critDamageMult=1.0 (experimental — no sourced crit damage inputs)"
+                        },
+                    )
+                }
+                if (skill.heavyEligible) {
+                    val m = multipliers.heavyDamage
+                    add(
+                        if (m != null) {
+                            "heavyDamageMult=$m (sheet/override %, formula heavy-damage-multiplier)"
+                        } else {
+                            "heavyDamageMult=1.0 (experimental — no sourced heavy damage inputs)"
+                        },
+                    )
+                }
+                add("SDB%=${sdbPct * 100} (denom ${ruleset.sdbDenominator})")
+                add("perHit=$perHit × hits=${skill.hitCount}")
+                addAll(multipliers.notes)
+                add("output confidence: experimental")
+            }
             DamageSimulationLine(
                 skillId = skill.id,
                 skillName = skill.name,
                 expectedDamagePerCast = expected,
-                confidence = skill.confidence,
-                steps = listOf(
-                    "hitP=$hitP (formula hit-vs-evasion, ruleset ${ruleset.id})",
-                    "critP=$critP heavyP=$heavyP",
-                    "SDB%=${sdbPct * 100} (denom ${ruleset.sdbDenominator})",
-                    "perHit=$perHit × hits=${skill.hitCount}",
-                ),
+                confidence = FormulaStatus.Estimated,
+                steps = multNotes,
             )
         }
         return DamageSimulationResult(

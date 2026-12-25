@@ -61,6 +61,7 @@ object StatCalcPresets {
             customRulesets = emptyList(),
             combatHistory = emptyList(),
             damageSkills = emptyList(),
+            damageSimulation = DamageSimulationConfig(),
         )
     }
 

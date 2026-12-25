@@ -172,6 +172,25 @@ data class CombatInputs(
     val opponentContext: PvpOpponentContext = PvpOpponentContext.Unknown,
 )
 
+/**
+ * Optional overrides for experimental damage simulation. When null, sheet totals are used when present.
+ */
+data class DamageSimulationConfig(
+    val critDamageDealtPct: Double? = null,
+    val critDamageResistPct: Double? = null,
+    val heavyDamageDealtPct: Double? = null,
+    val heavyDamageResistPct: Double? = null,
+    val useSheetDamageBonuses: Boolean = true,
+)
+
+data class ResolvedDamageMultipliers(
+    val critDamage: Double?,
+    val heavyDamage: Double?,
+    val critSourced: Boolean,
+    val heavySourced: Boolean,
+    val notes: List<String>,
+)
+
 data class ProbabilityResult(
     val id: String,
     val label: String,
@@ -280,6 +299,10 @@ data class RatingExchangeResult(
     val critChanceAfter: Double,
     val heavyChanceBefore: Double,
     val heavyChanceAfter: Double,
+    val opponentCritVsYouBefore: Double? = null,
+    val opponentCritVsYouAfter: Double? = null,
+    val glanceVsYouBefore: Double? = null,
+    val glanceVsYouAfter: Double? = null,
     val note: String,
     val estimated: Boolean,
     val analysisKind: AnalysisKind = AnalysisKind.OptimizationSuggestion,
@@ -404,4 +427,5 @@ data class StatCalcSavedState(
     val combatHistory: List<CombatHistoryEntry> = emptyList(),
     /** User-configured experimental damage skills (no official base values). */
     val damageSkills: List<DamageSkillDefinition> = emptyList(),
+    val damageSimulation: DamageSimulationConfig = DamageSimulationConfig(),
 )

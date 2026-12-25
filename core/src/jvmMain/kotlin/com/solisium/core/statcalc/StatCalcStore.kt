@@ -78,6 +78,7 @@ class StatCalcStore(
             append("\n")
         }
         append("  ],\n")
+        append("  \"damageSimulation\": ").append(encodeDamageSimulation(state.damageSimulation)).append(",\n")
         append("  \"combatHistory\": [\n")
         state.combatHistory.forEachIndexed { i, h ->
             append(encodeHistory(h, "    "))
@@ -124,8 +125,28 @@ class StatCalcStore(
             customRulesets = rulesetRows.mapNotNull { decodeRuleset(it as? JsonValue.Obj) },
             combatHistory = historyRows.mapNotNull { decodeHistory(it as? JsonValue.Obj) },
             damageSkills = damageSkillRows.mapNotNull { decodeDamageSkill(it as? JsonValue.Obj) },
+            damageSimulation = root.obj("damageSimulation")?.let { decodeDamageSimulation(it) }
+                ?: DamageSimulationConfig(),
         )
     }
+
+    private fun encodeDamageSimulation(cfg: DamageSimulationConfig): String = buildString {
+        append("{\n")
+        append("    \"useSheetDamageBonuses\": ").append(cfg.useSheetDamageBonuses)
+        cfg.critDamageDealtPct?.let { append(",\n    \"critDamageDealtPct\": ").append(it) }
+        cfg.critDamageResistPct?.let { append(",\n    \"critDamageResistPct\": ").append(it) }
+        cfg.heavyDamageDealtPct?.let { append(",\n    \"heavyDamageDealtPct\": ").append(it) }
+        cfg.heavyDamageResistPct?.let { append(",\n    \"heavyDamageResistPct\": ").append(it) }
+        append("\n  }")
+    }
+
+    private fun decodeDamageSimulation(obj: JsonValue.Obj): DamageSimulationConfig = DamageSimulationConfig(
+        critDamageDealtPct = obj.double("critDamageDealtPct"),
+        critDamageResistPct = obj.double("critDamageResistPct"),
+        heavyDamageDealtPct = obj.double("heavyDamageDealtPct"),
+        heavyDamageResistPct = obj.double("heavyDamageResistPct"),
+        useSheetDamageBonuses = obj.bool("useSheetDamageBonuses") ?: true,
+    )
 
     fun exportStateJson(state: StatCalcSavedState): String = encode(state)
 

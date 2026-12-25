@@ -48,6 +48,8 @@ class CombatEngineRegressionTest {
             java.nio.file.Path.of("/agent/repos/solisium-autopilot/core/src/commonMain/kotlin/com/solisium/core/statcalc/DamageSimulator.kt"),
         )
         assertTrue(!dmgSrc.contains("/ 1000"), "Must not treat hit rating / 1000 as probability")
+        assertTrue(!dmgSrc.contains("1.0 + critP"), "Must not use unverified 1+critP damage multiplier")
+        assertTrue(!dmgSrc.contains("heavyP * 0.5"), "Must not use unverified heavyP*0.5 multiplier")
         val withDef = DamageSimulator.simulate(
             breakdown,
             opponent,
@@ -84,6 +86,9 @@ class CombatEngineRegressionTest {
             perPoint = StatCalcFormulaConfig.defaultPerPoint,
         )
         assertTrue(rows.any { it.exchangeId == "dex-for-str" })
+        val endEx = rows.first { it.exchangeId == "offense-for-endurance" }
+        assertNotNull(endEx.opponentCritVsYouBefore)
+        assertNotNull(endEx.opponentCritVsYouAfter)
     }
 
     @Test
