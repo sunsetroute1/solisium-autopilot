@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -37,18 +38,65 @@ import com.solisium.core.source.TLHelperExtractProgress
 import com.solisium.desktop.AppModel
 import com.solisium.desktop.Load
 import com.solisium.desktop.Overview
+import com.solisium.desktop.theme.MonoStyle
 import com.solisium.desktop.theme.Palette
 import com.solisium.desktop.theme.Spacing
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
 
 @Composable
 fun OverviewScreen(model: AppModel) {
     Column(Modifier.fillMaxSize()) {
         PageHeader("Home", "A read-only companion for Throne and Liberty. Nothing writes back to the game.")
+        Column(Modifier.padding(horizontal = Spacing.xxl)) {
+            SheetOwnerNameCard(model)
+        }
+        Spacer(Modifier.height(Spacing.sm))
         when (val state = model.overview) {
             is Load.Loading -> LoadingRow("Reading the catalog")
             is Load.Err -> Column(Modifier.padding(horizontal = Spacing.xxl)) { ErrorState(state.message) }
             is Load.Ok -> OverviewBody(model, state.value)
         }
+    }
+}
+
+@Composable
+private fun SheetOwnerNameCard(model: AppModel) {
+    Card(Modifier.fillMaxWidth()) {
+        Text("Your name (for sheet labels)", style = MaterialTheme.typography.titleSmall, color = Palette.Text)
+        Spacer(Modifier.height(Spacing.xs))
+        Text(
+            "Shown on the Combat calculator example build and anywhere this app labels your imported sheet. Leave blank for “Your sheet”.",
+            style = MaterialTheme.typography.bodySmall,
+            color = Palette.TextMuted,
+        )
+        Spacer(Modifier.height(Spacing.sm))
+        var text by remember(model.sheetOwnerName) { mutableStateOf(model.sheetOwnerName) }
+        BasicTextField(
+            value = text,
+            onValueChange = { raw ->
+                text = raw
+                model.updateSheetOwnerName(raw)
+            },
+            modifier = Modifier.fillMaxWidth(),
+            textStyle = MonoStyle.copy(color = Palette.Text),
+            cursorBrush = SolidColor(Palette.Accent),
+            decorationBox = { inner ->
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Palette.SurfaceHigh)
+                        .border(1.dp, Palette.Border, RoundedCornerShape(8.dp))
+                        .padding(horizontal = Spacing.md, vertical = Spacing.sm),
+                ) {
+                    if (text.isEmpty()) {
+                        Text("Your sheet", style = MonoStyle.copy(color = Palette.TextFaint))
+                    }
+                    inner()
+                }
+            },
+        )
     }
 }
 
@@ -85,6 +133,7 @@ private fun OverviewBody(model: AppModel, overview: Overview) {
             ActionButton("Talking Wall", { model.go(com.solisium.desktop.Screen.Wall) })
             ActionButton("My character", { model.go(com.solisium.desktop.Screen.Character) })
             ActionButton("Combat logs", { model.go(com.solisium.desktop.Screen.Combat) })
+            ActionButton("Stat calculator", { model.go(com.solisium.desktop.Screen.StatCalc) })
             ActionButton("Import more", { model.go(com.solisium.desktop.Screen.Data) })
         }
         Spacer(Modifier.height(Spacing.lg))

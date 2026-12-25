@@ -38,14 +38,22 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import com.solisium.core.domain.DisplayName
 import com.solisium.core.domain.ItemGradeHints
 import com.solisium.desktop.theme.appScrollbarStyle
@@ -291,6 +299,51 @@ fun ActionButton(
             .padding(horizontal = Spacing.md, vertical = 7.dp),
     ) {
         Text(label, style = MaterialTheme.typography.bodySmall, color = content)
+    }
+}
+
+/** Floating how-to overlay on hover — does not reserve layout space or widen parents. */
+@Composable
+fun HoverTip(
+    tip: String,
+    modifier: Modifier = Modifier,
+    forceShow: Boolean = false,
+    content: @Composable () -> Unit,
+) {
+    if (tip.isBlank()) {
+        Box(modifier) { content() }
+        return
+    }
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val visible = forceShow || hovered
+    var anchorHeightPx by remember { mutableStateOf(0) }
+    val density = LocalDensity.current
+    Box(
+        modifier = modifier
+            .hoverable(interaction)
+            .onGloballyPositioned { coords -> anchorHeightPx = coords.size.height },
+    ) {
+        content()
+    }
+    if (visible) {
+        Popup(
+            alignment = Alignment.TopStart,
+            offset = IntOffset(0, anchorHeightPx + with(density) { 6.dp.roundToPx() }),
+            onDismissRequest = {},
+            properties = PopupProperties(focusable = false),
+        ) {
+            Column(
+                Modifier
+                    .widthIn(max = 420.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Palette.SurfaceHigh)
+                    .border(1.dp, Palette.BorderStrong, RoundedCornerShape(8.dp))
+                    .padding(Spacing.md),
+            ) {
+                Text(tip, style = MaterialTheme.typography.bodySmall, color = Palette.Text)
+            }
+        }
     }
 }
 
