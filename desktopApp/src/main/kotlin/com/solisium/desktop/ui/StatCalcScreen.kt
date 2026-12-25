@@ -54,6 +54,7 @@ import com.solisium.core.statcalc.StatCalcPresets
 import com.solisium.core.statcalc.StatCalcSavedState
 import com.solisium.core.statcalc.StatCalcValidate
 import com.solisium.desktop.AppModel
+import com.solisium.desktop.StatCalcCalculatorTips
 import com.solisium.desktop.StatCalcTab
 import com.solisium.desktop.theme.MonoStyle
 import com.solisium.desktop.theme.Palette
@@ -84,7 +85,9 @@ fun StatCalcScreen(model: AppModel) {
             subtitle = "Global/NA · ${ruleset.gameVersion} · ruleset ${ruleset.id} (${ruleset.status.label}) · " +
                 "${StatCalcFormulaConfig.FORMULA_CONFIG_VERSION} — community and estimated formulas are labeled.",
             trailing = {
-                ActionButton("Reset defaults", { model.resetStatCalcDefaults() })
+                HoverTip(StatCalcCalculatorTips.RESET_DEFAULTS) {
+                    ActionButton("Reset defaults", { model.resetStatCalcDefaults() })
+                }
             },
         )
         Column(Modifier.padding(horizontal = Spacing.xxl)) {
@@ -96,11 +99,13 @@ fun StatCalcScreen(model: AppModel) {
             }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 StatCalcTab.entries.forEach { tab ->
-                    ActionButton(
-                        tab.label,
-                        { model.selectStatCalcTab(tab) },
-                        primary = model.statCalcTab == tab,
-                    )
+                    HoverTip(StatCalcCalculatorTips.forTab(tab)) {
+                        ActionButton(
+                            tab.label,
+                            { model.selectStatCalcTab(tab) },
+                            primary = model.statCalcTab == tab,
+                        )
+                    }
                 }
             }
             StatCalcRulesetBanner(ruleset)
@@ -203,13 +208,15 @@ private fun Banner(text: String) {
 
 @Composable
 private fun StatCalcBuildSelector(model: AppModel, state: StatCalcSavedState) {
-    Selector(
-        label = "Build",
-        options = state.builds.map { it.id to it.name },
-        selected = state.activeBuildId,
-        onSelect = { id -> model.updateStatCalc { it.copy(activeBuildId = id) } },
-        modifier = Modifier.fillMaxWidth(),
-    )
+    HoverTip(StatCalcCalculatorTips.BUILD_SELECTOR) {
+        Selector(
+            label = "Build",
+            options = state.builds.map { it.id to it.name },
+            selected = state.activeBuildId,
+            onSelect = { id -> model.updateStatCalc { it.copy(activeBuildId = id) } },
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
 }
 
 @Composable
@@ -238,9 +245,16 @@ private fun PvpContextControls(model: AppModel, state: StatCalcSavedState, oppon
                 PvpOpponentContext.KnownDefender to "Known defender",
                 PvpOpponentContext.ScenarioSimulation to "Scenario simulation",
             ).forEach { (ctx, label) ->
-                ActionButton(label, {
-                    model.updateStatCalc { it.copy(combat = state.combat.copy(opponentContext = ctx)) }
-                }, primary = state.combat.opponentContext == ctx)
+                val tip = when (ctx) {
+                    PvpOpponentContext.Unknown -> StatCalcCalculatorTips.DEFENDER_UNKNOWN
+                    PvpOpponentContext.KnownDefender -> StatCalcCalculatorTips.DEFENDER_KNOWN
+                    PvpOpponentContext.ScenarioSimulation -> StatCalcCalculatorTips.DEFENDER_SCENARIO
+                }
+                HoverTip(tip) {
+                    ActionButton(label, {
+                        model.updateStatCalc { it.copy(combat = state.combat.copy(opponentContext = ctx)) }
+                    }, primary = state.combat.opponentContext == ctx)
+                }
             }
         }
         if (state.combat.opponentContext != PvpOpponentContext.Unknown) {

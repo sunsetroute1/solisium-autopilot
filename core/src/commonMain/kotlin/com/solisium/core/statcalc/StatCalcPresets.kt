@@ -65,16 +65,14 @@ object StatCalcPresets {
         )
     }
 
-    fun createPredatorBuild(): CharacterBuild {
+    fun createPredatorBuild(ownerName: String? = null): CharacterBuild {
         val sheet = predatorSheetStats()
-        return CharacterBuild(
-            id = "predator-morgan",
-            name = "Predator — Morgan sheet",
+        val base = CharacterBuild(
+            id = SheetOwnerLabels.PREDATOR_EXAMPLE_BUILD_ID,
+            name = SheetOwnerLabels.predatorBuildName(ownerName),
             preset = BuildPreset.Predator,
             isExample = true,
-            exampleNote =
-                "Loaded from Morgan's Dec 23, 2026 character sheet. Values are final sheet totals, not a per-item breakdown. " +
-                "Ranged Heavy Attack Chance 880 and Ranged Heavy Attack Evasion 565 were confirmed by Morgan.",
+            exampleNote = SheetOwnerLabels.predatorExampleNote(ownerName),
             aggregationMode = AggregationMode.Sheet,
             characterName = "Daredevils on Thin Ice",
             attributes = mapOf(
@@ -109,6 +107,7 @@ object StatCalcPresets {
             applyAttributeContributions = false,
             notes = "Sheet mode uses imported totals. Equipment slots are empty because the screenshots do not show a per-item breakdown.",
         )
+        return base
     }
 
     private fun predatorSheetStats(): Map<String, Double?> {

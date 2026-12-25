@@ -294,6 +294,29 @@ fun ActionButton(
     }
 }
 
+/** Short how-to text on hover (or when [SOLISIUM_PIN_CALCULATOR_TIPS] is set for screenshots). */
+@Composable
+fun HoverTip(
+    tip: String,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val pinned = System.getenv("SOLISIUM_PIN_CALCULATOR_TIPS") == "1"
+    Column(modifier) {
+        Box(Modifier.hoverable(interaction)) { content() }
+        if (tip.isNotBlank() && (hovered || pinned)) {
+            Text(
+                tip,
+                style = MaterialTheme.typography.bodySmall,
+                color = Palette.TextMuted,
+                modifier = Modifier.padding(top = 4.dp).fillMaxWidth(),
+            )
+        }
+    }
+}
+
 fun displayGrade(sourceRowId: String?, grade: String?): String? =
     ItemGradeHints.resolve(grade, sourceRowId)
 

@@ -34,12 +34,16 @@ import com.solisium.desktop.theme.Spacing
 @Composable
 fun AppShell(model: AppModel) {
     LaunchedEffect(Unit) {
-        if (System.getenv("SOLISIUM_OPEN_CALCULATOR") == "1") {
-            model.go(Screen.StatCalc)
-            System.getenv("SOLISIUM_STATCALC_TAB")?.let { raw ->
-                StatCalcTab.entries.find { tab ->
-                    tab.name.equals(raw, ignoreCase = true) || tab.label.equals(raw, ignoreCase = true)
-                }?.let { model.selectStatCalcTab(it) }
+        System.getenv("SOLISIUM_SHEET_OWNER_NAME")?.let { model.updateSheetOwnerName(it) }
+        when {
+            System.getenv("SOLISIUM_OPEN_HOME") == "1" -> model.go(Screen.Overview)
+            System.getenv("SOLISIUM_OPEN_CALCULATOR") == "1" -> {
+                model.go(Screen.StatCalc)
+                System.getenv("SOLISIUM_STATCALC_TAB")?.let { raw ->
+                    StatCalcTab.entries.find { tab ->
+                        tab.name.equals(raw, ignoreCase = true) || tab.label.equals(raw, ignoreCase = true)
+                    }?.let { model.selectStatCalcTab(it) }
+                }
             }
         }
     }

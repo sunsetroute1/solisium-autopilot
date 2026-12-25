@@ -127,7 +127,7 @@ class StatCalcStore(
             damageSkills = damageSkillRows.mapNotNull { decodeDamageSkill(it as? JsonValue.Obj) },
             damageSimulation = root.obj("damageSimulation")?.let { decodeDamageSimulation(it) }
                 ?: DamageSimulationConfig(),
-        )
+        ).let { SheetOwnerLabels.migrateState(it, null) }
     }
 
     private fun encodeDamageSimulation(cfg: DamageSimulationConfig): String = buildString {

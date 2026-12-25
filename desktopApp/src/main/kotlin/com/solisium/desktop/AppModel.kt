@@ -81,6 +81,9 @@ import com.solisium.core.query.GearWatermarkCalculator
 import com.solisium.core.query.GearWatermarkInferrer
 import com.solisium.core.source.GearInspectorStore
 import com.solisium.core.source.GearWatermarkStore
+import com.solisium.core.prefs.SolisiumPreferences
+import com.solisium.core.prefs.SolisiumPreferencesStore
+import com.solisium.core.statcalc.SheetOwnerLabels
 import com.solisium.core.statcalc.StatCalcPresets
 import com.solisium.core.statcalc.StatCalcSavedState
 import com.solisium.core.statcalc.StatCalcStore
@@ -270,8 +273,17 @@ class AppModel(private val scope: CoroutineScope) {
     private val progressionStore = ProgressionStore()
     private val gearWatermarkStore = GearWatermarkStore()
     private val statCalcStore = StatCalcStore()
+    private val preferencesStore = SolisiumPreferencesStore()
 
-    var statCalcState by mutableStateOf(statCalcStore.load() ?: StatCalcPresets.freshState())
+    var sheetOwnerName by mutableStateOf(preferencesStore.load().sheetOwnerName)
+        private set
+
+    var statCalcState by mutableStateOf(
+        SheetOwnerLabels.migrateState(
+            statCalcStore.load() ?: StatCalcPresets.freshState(),
+            preferencesStore.load().sheetOwnerName,
+        ),
+    )
         private set
 
     var statCalcTab by mutableStateOf(StatCalcTab.CharacterStats)
@@ -712,8 +724,14 @@ class AppModel(private val scope: CoroutineScope) {
         statCalcStore.save(statCalcState)
     }
 
+    fun updateSheetOwnerName(name: String) {
+        sheetOwnerName = name
+        preferencesStore.save(SolisiumPreferences(sheetOwnerName = name))
+        updateStatCalc { state -> SheetOwnerLabels.migrateState(state, name) }
+    }
+
     fun resetStatCalcDefaults() {
-        statCalcState = StatCalcPresets.freshState()
+        statCalcState = SheetOwnerLabels.migrateState(StatCalcPresets.freshState(), sheetOwnerName)
         statCalcStore.save(statCalcState)
         statCalcTab = StatCalcTab.CharacterStats
         statCalcSaveAsText = ""

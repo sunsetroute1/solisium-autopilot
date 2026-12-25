@@ -12,7 +12,7 @@ class StatCalcFormulasTest {
     }
 
     @Test
-    fun morganMeleeHitVsBalancedArenaIsFullHit() {
+    fun predatorMeleeHitVsBalancedArenaIsFullHit() {
         val hit = 1798.9
         val eva = 1200.0
         val ruleset = CombatRulesetRegistry.defaultRuleset()
