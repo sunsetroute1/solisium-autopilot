@@ -58,8 +58,8 @@ kill "$app_pid" 2>/dev/null || true
 wait "$app_pid" 2>/dev/null || true
 sleep 2
 
-# Calculator with tips pinned (equivalent to hover help text)
-SOLISIUM_OPEN_CALCULATOR=1 SOLISIUM_STATCALC_TAB=PvpProbability SOLISIUM_PIN_CALCULATOR_TIPS=1 ./gradlew :desktopApp:run --quiet &
+# Calculator with one forced hover tip overlay (layout unchanged)
+SOLISIUM_OPEN_CALCULATOR=1 SOLISIUM_STATCALC_TAB=PvpProbability SOLISIUM_FORCE_HOVER_TIP=PvpProbability ./gradlew :desktopApp:run --quiet &
 app_pid=$!
 wait_for_window || exit 1
 wid=$(head -1 /tmp/solisium-win.txt)

@@ -78,6 +78,13 @@ fun StatCalcScreen(model: AppModel) {
         CombatAnalysisEngine.aggregate(compareBuild, ruleset, thresholds, perPoint)
     }
     var selectedProbability by remember { mutableStateOf<ProbabilityResult?>(null) }
+    val forcedHoverTab = remember {
+        System.getenv("SOLISIUM_FORCE_HOVER_TIP")?.let { raw ->
+            StatCalcTab.entries.find { tab ->
+                tab.name.equals(raw, ignoreCase = true) || tab.label.equals(raw, ignoreCase = true)
+            }
+        }
+    }
 
     Column(Modifier.fillMaxSize()) {
         PageHeader(
@@ -99,7 +106,10 @@ fun StatCalcScreen(model: AppModel) {
             }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 StatCalcTab.entries.forEach { tab ->
-                    HoverTip(StatCalcCalculatorTips.forTab(tab)) {
+                    HoverTip(
+                        tip = StatCalcCalculatorTips.forTab(tab),
+                        forceShow = tab == forcedHoverTab,
+                    ) {
                         ActionButton(
                             tab.label,
                             { model.selectStatCalcTab(tab) },
