@@ -81,6 +81,12 @@ import com.solisium.core.query.GearWatermarkCalculator
 import com.solisium.core.query.GearWatermarkInferrer
 import com.solisium.core.source.GearInspectorStore
 import com.solisium.core.source.GearWatermarkStore
+import com.solisium.core.prefs.SolisiumPreferences
+import com.solisium.core.prefs.SolisiumPreferencesStore
+import com.solisium.core.statcalc.SheetOwnerLabels
+import com.solisium.core.statcalc.StatCalcPresets
+import com.solisium.core.statcalc.StatCalcSavedState
+import com.solisium.core.statcalc.StatCalcStore
 import com.solisium.core.source.WarehouseTraitCatalog
 import com.solisium.core.secret.AesKey
 import com.solisium.core.secret.KeyCandidate
@@ -144,6 +150,7 @@ enum class Screen(val label: String, val blurb: String) {
     Wall("Wall", "Talking Wall true/false answers"),
     Character("Character", "Your loadout"),
     Combat("Combat", "Damage from official logs"),
+    StatCalc("Calculator", "T&L combat stat probabilities"),
     Data("Data", "Import and keys"),
 }
 
@@ -265,6 +272,25 @@ class AppModel(private val scope: CoroutineScope) {
     private val skillCoreDescriptions = SkillCoreDescriptionService()
     private val progressionStore = ProgressionStore()
     private val gearWatermarkStore = GearWatermarkStore()
+    private val statCalcStore = StatCalcStore()
+    private val preferencesStore = SolisiumPreferencesStore()
+
+    var sheetOwnerName by mutableStateOf(preferencesStore.load().sheetOwnerName)
+        private set
+
+    var statCalcState by mutableStateOf(
+        SheetOwnerLabels.migrateState(
+            statCalcStore.load() ?: StatCalcPresets.freshState(),
+            preferencesStore.load().sheetOwnerName,
+        ),
+    )
+        private set
+
+    var statCalcTab by mutableStateOf(StatCalcTab.CharacterStats)
+        private set
+
+    var statCalcSaveAsText by mutableStateOf("")
+        private set
     private var progressionCompleted = mutableSetOf<String>()
 
     var screen by mutableStateOf(Screen.Overview)
@@ -685,6 +711,155 @@ class AppModel(private val scope: CoroutineScope) {
                 loadSnapshots()
                 loadStoredKeys()
             }
+            Screen.StatCalc -> Unit
+        }
+    }
+
+    fun selectStatCalcTab(tab: StatCalcTab) {
+        statCalcTab = tab
+    }
+
+    fun updateStatCalc(transform: (StatCalcSavedState) -> StatCalcSavedState) {
+        statCalcState = transform(statCalcState)
+        statCalcStore.save(statCalcState)
+    }
+
+    fun updateSheetOwnerName(name: String) {
+        sheetOwnerName = name
+        preferencesStore.save(SolisiumPreferences(sheetOwnerName = name))
+        updateStatCalc { state -> SheetOwnerLabels.migrateState(state, name) }
+    }
+
+    fun resetStatCalcDefaults() {
+        statCalcState = SheetOwnerLabels.migrateState(StatCalcPresets.freshState(), sheetOwnerName)
+        statCalcStore.save(statCalcState)
+        statCalcTab = StatCalcTab.CharacterStats
+        statCalcSaveAsText = ""
+    }
+
+    fun onStatCalcSaveAsText(text: String) {
+        statCalcSaveAsText = text
+    }
+
+    fun updateActiveStatCalcBuild(transform: (com.solisium.core.statcalc.CharacterBuild) -> com.solisium.core.statcalc.CharacterBuild) {
+        updateStatCalc { state ->
+            state.copy(
+                builds = state.builds.map { build ->
+                    if (build.id == state.activeBuildId) transform(build) else build
+                },
+            )
+        }
+    }
+
+    fun saveStatCalcBuildAs() {
+        val name = statCalcSaveAsText.trim()
+        updateStatCalc { state ->
+            val source = state.builds.first { it.id == state.activeBuildId }
+            val copy = source.copy(
+                id = "saved-${System.currentTimeMillis()}",
+                name = name.ifEmpty { "${source.name} copy" },
+                isExample = false,
+                exampleNote = "",
+            )
+            state.copy(
+                builds = state.builds + copy,
+                activeBuildId = copy.id,
+            )
+        }
+        statCalcSaveAsText = ""
+    }
+
+    fun deleteStatCalcBuild(buildId: String) {
+        updateStatCalc { state ->
+            if (state.builds.size <= 1) return@updateStatCalc state
+            val remaining = state.builds.filterNot { it.id == buildId }
+            val active = when {
+                state.activeBuildId == buildId -> remaining.first().id
+                else -> state.activeBuildId
+            }
+            val compare = when {
+                state.compareBuildId == buildId -> remaining.firstOrNull { it.id != active }?.id
+                else -> state.compareBuildId
+            }
+            state.copy(builds = remaining, activeBuildId = active, compareBuildId = compare)
+        }
+    }
+
+    fun addDummyTestSession(session: com.solisium.core.statcalc.DummyTestSession) {
+        updateStatCalc { it.copy(dummySessions = it.dummySessions + session) }
+    }
+
+    fun addPvpObservation(session: com.solisium.core.statcalc.PvpObservationSession) {
+        updateStatCalc { it.copy(pvpObservations = it.pvpObservations + session) }
+    }
+
+    fun setActiveRuleset(rulesetId: String) {
+        updateStatCalc { it.copy(activeRulesetId = rulesetId) }
+    }
+
+    fun addEmptyDamageSkill() {
+        updateStatCalc { state ->
+            val skill = com.solisium.core.statcalc.DamageSkillDefinition(
+                id = "skill-${System.currentTimeMillis()}",
+                name = "Custom skill",
+                weapon = com.solisium.core.statcalc.WeaponFamily.Greatsword.label,
+                baseDamage = 0.0,
+                coefficient = 1.0,
+                hitCount = 1,
+                damageType = state.combat.damageType,
+                critEligible = true,
+                heavyEligible = true,
+                confidence = com.solisium.core.statcalc.FormulaStatus.Estimated,
+                notes = "User-configured experimental parameters.",
+            )
+            state.copy(damageSkills = state.damageSkills + skill)
+        }
+    }
+
+    fun updateDamageSkill(skillId: String, transform: (com.solisium.core.statcalc.DamageSkillDefinition) -> com.solisium.core.statcalc.DamageSkillDefinition) {
+        updateStatCalc { state ->
+            state.copy(
+                damageSkills = state.damageSkills.map { if (it.id == skillId) transform(it) else it },
+            )
+        }
+    }
+
+    fun removeDamageSkill(skillId: String) {
+        updateStatCalc { it.copy(damageSkills = it.damageSkills.filter { s -> s.id != skillId }) }
+    }
+
+    fun updateDamageSimulation(transform: (com.solisium.core.statcalc.DamageSimulationConfig) -> com.solisium.core.statcalc.DamageSimulationConfig) {
+        updateStatCalc { it.copy(damageSimulation = transform(it.damageSimulation)) }
+    }
+
+    fun recordCombatHistorySnapshot() {
+        val state = statCalcState
+        val build = state.builds.find { it.id == state.activeBuildId } ?: return
+        val entry = com.solisium.core.statcalc.CombatHistoryEntry(
+            id = "hist-${System.currentTimeMillis()}",
+            recordedAt = java.time.Instant.now().toString(),
+            label = build.name,
+            buildId = build.id,
+            opponentId = state.activeOpponentId,
+            rulesetId = state.activeRulesetId,
+            inputsSummary = "${state.combat.mode.name} / ${state.combat.damageType.name} / ${state.combat.opponentContext.name}",
+            note = "Manual snapshot from combat calculator.",
+        )
+        updateStatCalc { it.copy(combatHistory = it.combatHistory + entry) }
+    }
+
+    fun saveOpponentProfileAs(name: String) {
+        val trimmed = name.trim()
+        updateStatCalc { state ->
+            val source = state.opponents.first { it.id == state.activeOpponentId }
+            val copy = source.copy(
+                id = "opponent-${System.currentTimeMillis()}",
+                name = trimmed.ifEmpty { "${source.name} copy" },
+                isExample = false,
+                profileKind = com.solisium.core.statcalc.OpponentProfileKind.UserObserved,
+                exampleNote = "User-saved profile from observed or guildmate stats.",
+            )
+            state.copy(opponents = state.opponents + copy, activeOpponentId = copy.id)
         }
     }
 

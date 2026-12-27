@@ -17,7 +17,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import com.solisium.desktop.StatCalcTab
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -31,6 +33,20 @@ import com.solisium.desktop.theme.Spacing
 
 @Composable
 fun AppShell(model: AppModel) {
+    LaunchedEffect(Unit) {
+        System.getenv("SOLISIUM_SHEET_OWNER_NAME")?.let { model.updateSheetOwnerName(it) }
+        when {
+            System.getenv("SOLISIUM_OPEN_HOME") == "1" -> model.go(Screen.Overview)
+            System.getenv("SOLISIUM_OPEN_CALCULATOR") == "1" -> {
+                model.go(Screen.StatCalc)
+                System.getenv("SOLISIUM_STATCALC_TAB")?.let { raw ->
+                    StatCalcTab.entries.find { tab ->
+                        tab.name.equals(raw, ignoreCase = true) || tab.label.equals(raw, ignoreCase = true)
+                    }?.let { model.selectStatCalcTab(it) }
+                }
+            }
+        }
+    }
     Row(Modifier.fillMaxSize().background(Palette.Base)) {
         NavRail(model)
         Box(Modifier.width(1.dp).fillMaxHeight().background(Palette.Border))
@@ -45,6 +61,7 @@ fun AppShell(model: AppModel) {
                 Screen.Events -> EventsScreen(model)
                 Screen.Character -> CharacterScreen(model)
                 Screen.Combat -> CombatScreen(model)
+                Screen.StatCalc -> StatCalcScreen(model)
                 Screen.Wall -> TalkingWallScreen(model)
                 Screen.Data -> DataScreen(model)
             }
